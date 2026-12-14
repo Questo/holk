@@ -1,10 +1,23 @@
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const created = vi.hoisted(() => [] as Server[]);
+vi.mock("node:http", async (orig) => {
+  const mod = await orig<typeof import("node:http")>();
+  return {
+    ...mod,
+    createServer: (...a: Parameters<typeof mod.createServer>) => {
+      const s = mod.createServer(...a);
+      created.push(s);
+      return s;
+    },
+  };
+});
 
 const spy = vi.hoisted(() => ({ closed: 0, closeThrows: false }));
 vi.mock("./store.js", async (orig) => {
@@ -68,6 +81,13 @@ describe("startDaemon", () => {
     running.push(d);
     const res = await fetch(`http://127.0.0.1:${port}/api/status`);
     expect(await res.json()).toEqual({ name: "holk", version: "9.9.9" });
+  });
+
+  it("routes a server error to logWrite", async () => {
+    const { opts, lines } = await setup({});
+    running.push(await startDaemon(opts));
+    created.at(-1)?.emit("error", new Error("runtime"));
+    expect(lines).toContain("error server error: runtime");
   });
 
   it("rejects an invalid config before it opens a database or port", async () => {

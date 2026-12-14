@@ -1,7 +1,11 @@
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { expect, it, vi } from "vitest";
+import { createLogger } from "../../src/log.js";
 import { startServer } from "../../src/server.js";
+
+const lines: string[] = [];
+const log = createLogger("error", (l) => lines.push(l));
 
 type R = { status: number; body: string };
 const call = (
@@ -29,7 +33,7 @@ async function withServer(
   onShutdown: () => void,
   fn: (port: number) => Promise<void>,
 ) {
-  const s = await startServer({ port: 0, version: "9.9.9", onShutdown });
+  const s = await startServer({ port: 0, version: "9.9.9", onShutdown, log });
   try {
     await fn(s.port);
   } finally {
@@ -77,7 +81,6 @@ it("end to end: all criteria on a bound port 0", async () => {
 });
 
 it("a throwing onShutdown still answers 200 and the server keeps serving", async () => {
-  const err = vi.spyOn(console, "error").mockImplementation(() => {});
   await withServer(
     () => {
       throw new Error("boom");
@@ -85,11 +88,12 @@ it("a throwing onShutdown still answers 200 and the server keeps serving", async
     async (p) => {
       const h = { host: `127.0.0.1:${p}` };
       expect((await call(p, "POST", "/api/shutdown", h)).status).toBe(200);
-      await vi.waitFor(() => expect(err).toHaveBeenCalled());
+      await vi.waitFor(() =>
+        expect(lines).toContain("error onShutdown failed: boom"),
+      );
       expect((await call(p, "GET", "/api/status", h)).status).toBe(200);
     },
   );
-  err.mockRestore();
 });
 
 it("a busy port rejects with the port in the message", async () => {
@@ -98,7 +102,7 @@ it("a busy port rejects with the port in the message", async () => {
   const port = (blocker.address() as { port: number }).port;
   try {
     await expect(
-      startServer({ port, version: "1", onShutdown: () => {} }),
+      startServer({ port, version: "1", onShutdown: () => {}, log }),
     ).rejects.toThrow(String(port));
   } finally {
     blocker.close();

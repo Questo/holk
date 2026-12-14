@@ -41,6 +41,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     server = await startServer({
       port: config.port,
       version: o.version,
+      log,
       onShutdown: () => void stop().catch(() => {}),
     });
   } catch (e) {
