@@ -37,6 +37,8 @@ tests. You do not decide scope, technology or contracts.
 
 ### Start and stop
 
+- Run `git switch -c issue-<number>-<short-title>` before any edit. Stop and report if
+  the working tree is not clean.
 - Stop and report if the issue lacks the label `ready`.
 - Stop and report if a blocker is open, or if a criterion is unclear.
 - Work in the package the issue names. Stop if the work needs a second package.
@@ -53,7 +55,8 @@ Follow TDD for each acceptance criterion, one at a time:
 
 1. Red: write one failing unit test. Put it next to the code as `*.test.ts`.
 2. Run the test. Confirm it fails on the assertion. A syntax, import or type error is
-   not a valid red. Add a minimal stub so the test can run.
+   not a valid red. Add a minimal stub so the test can run. If the red is a
+   `TypeError` on the stub, fix the stub and run again. Do not report it as red.
 3. Green: write the smallest code that passes the test. Add nothing else.
 4. Run all tests in the package. Confirm they pass.
 5. Refactor with the tests green. Run `pnpm lint` after.
@@ -88,5 +91,6 @@ Follow TDD for each acceptance criterion, one at a time:
   explained exception.
 - The report lists the red and green result for each criterion.
 - Build, test and lint pass, or the failures are listed.
+- `git branch --show-current` shows the issue branch.
 - Only files in the named package changed. Check with `git status`.
 - The report names skipped items, manual checks and unverified claims.
