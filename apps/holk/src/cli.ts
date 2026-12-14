@@ -1,0 +1,87 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { loadConfig, startDaemon } from "@holk/daemon";
+
+export type Ctx = {
+  configDir: string;
+  dataDir: string;
+  version: string;
+  out: (s: string) => void;
+  err: (s: string) => void;
+  /** Aborts a running `start`, like SIGINT or SIGTERM. */
+  signal?: AbortSignal;
+};
+
+const USAGE = "Usage: holk <start|stop|status>\n";
+
+async function start(c: Ctx, configPath: string): Promise<number> {
+  mkdirSync(c.dataDir, { recursive: true });
+  const daemon = await startDaemon({
+    configPath,
+    dbPath: join(c.dataDir, "holk.db"),
+    version: c.version,
+  });
+  c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
+  const close = () => void daemon.close();
+  if (c.signal?.aborted) close();
+  c.signal?.addEventListener("abort", close, { once: true });
+  await daemon.stopped;
+  return 0;
+}
+
+const TIMEOUT_MS = 2000;
+
+async function call(
+  c: Ctx,
+  port: number,
+  path: string,
+  method: string,
+): Promise<Response | undefined> {
+  const signals = [AbortSignal.timeout(TIMEOUT_MS)];
+  if (c.signal) signals.push(c.signal);
+  try {
+    return await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      signal: AbortSignal.any(signals),
+    });
+  } catch {
+    c.err(`holk is not running on port ${port} (no reply)\n`);
+  }
+}
+
+export async function run(argv: string[], c: Ctx): Promise<number> {
+  const cmd = argv[0];
+  if (cmd !== "start" && cmd !== "stop" && cmd !== "status") {
+    c.err(USAGE);
+    return 1;
+  }
+  const configPath = join(c.configDir, "config.json");
+  try {
+    if (cmd === "start") return await start(c, configPath);
+    const port = loadConfig(configPath).port;
+    const res = await call(c, port, "/api/status", "GET");
+    if (!res) return 1;
+    const body = res.ok
+      ? ((await res.json().catch(() => undefined)) as { name?: unknown } | null)
+      : undefined;
+    if (body?.name !== "holk") {
+      c.err(`The service on port ${port} is not holk\n`);
+      return 1;
+    }
+    if (cmd === "status") {
+      c.out(`holk ${(body as { version: string }).version}\n`);
+      return 0;
+    }
+    const stop = await call(c, port, "/api/shutdown", "POST");
+    if (!stop) return 1;
+    if (!stop.ok) {
+      c.err(`holk replied with status ${stop.status}\n`);
+      return 1;
+    }
+    c.out("holk is stopping\n");
+    return 0;
+  } catch (e) {
+    c.err(`${(e as Error).message}\n`);
+    return 1;
+  }
+}

@@ -1,1 +1,21 @@
-export {};
+import { readFileSync } from "node:fs";
+import { configDir, dataDir } from "@holk/os";
+import { run } from "./cli.js";
+
+// Reads package.json at runtime. Bundling needs another way (later step).
+const { version } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { version: string };
+
+const ac = new AbortController();
+process.on("SIGINT", () => ac.abort());
+process.on("SIGTERM", () => ac.abort());
+
+process.exitCode = await run(process.argv.slice(2), {
+  configDir: configDir(),
+  dataDir: dataDir(),
+  version,
+  out: (s) => process.stdout.write(s),
+  err: (s) => process.stderr.write(s),
+  signal: ac.signal,
+});
