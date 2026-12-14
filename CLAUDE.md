@@ -43,7 +43,7 @@ The user is the project lead. The main session coordinates and delegates to agen
 - `architect`: drafts ADRs in `docs/adr/`. Exists.
 - `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
 - `ux`: writes UX specs for UI work. Planned.
-- `developer`: implements one `ready` issue in one package. Planned.
+- `developer`: implements one `ready` issue in one package, using TDD. Exists.
 - `tester`: checks acceptance criteria and writes integration tests. Planned.
 
 Do not delegate to an agent that does not exist. Tell the user instead.

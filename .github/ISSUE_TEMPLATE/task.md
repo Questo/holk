@@ -39,6 +39,8 @@ If you need more than one, split the issue.>
 - [ ] `pnpm test`
 - [ ] `pnpm lint`
 
+TDD: <yes | no (reason). Default is yes.>
+
 ## Notes
 
 <Risks, unverified facts, open questions. Optional.>
