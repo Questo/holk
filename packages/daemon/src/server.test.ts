@@ -2,7 +2,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createLogger } from "./log.js";
 import { startServer } from "./server.js";
+
+const quiet = createLogger("error", () => {});
 
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (orig) => {
@@ -33,7 +36,9 @@ afterEach(async () => {
 async function setup() {
   const port = await freePort();
   const onShutdown = vi.fn();
-  open.push(await startServer({ port, version: "1.2.3", onShutdown }));
+  open.push(
+    await startServer({ port, version: "1.2.3", onShutdown, log: quiet }),
+  );
   const base = `http://127.0.0.1:${port}`;
   return { port, base, onShutdown };
 }
@@ -163,7 +168,12 @@ describe("startServer", () => {
     const { port } = busy.address() as AddressInfo;
     try {
       await expect(
-        startServer({ port, version: "1", onShutdown: () => {} }),
+        startServer({
+          port,
+          version: "1",
+          onShutdown: () => {},
+          log: quiet,
+        }),
       ).rejects.toThrow(String(port));
       const res = await raw(port, { Host: `127.0.0.1:${port}` });
       expect(res.body).toBe("original");
@@ -181,6 +191,7 @@ describe("startServer", () => {
       port: 0,
       version: "1",
       onShutdown: () => {},
+      log: quiet,
     });
     open.push(srv);
     expect(srv.port).toBeGreaterThan(0);
@@ -196,7 +207,9 @@ describe("startServer", () => {
     const onShutdown = vi.fn(() => {
       throw new Error("boom");
     });
-    open.push(await startServer({ port, version: "1", onShutdown }));
+    open.push(
+      await startServer({ port, version: "1", onShutdown, log: quiet }),
+    );
     const res = await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
       method: "POST",
     });
@@ -213,6 +226,41 @@ describe("startServer", () => {
     for (let i = 0; i < 2; i++) {
       expect(() => server.emit("error", new Error("runtime"))).not.toThrow();
     }
+  });
+
+  it("logs an onShutdown failure through the logger", async () => {
+    const port = await freePort();
+    const lines: string[] = [];
+    const onShutdown = vi.fn(() => {
+      throw new Error("boom");
+    });
+    open.push(
+      await startServer({
+        port,
+        version: "1",
+        onShutdown,
+        log: createLogger("error", (l) => lines.push(l)),
+      }),
+    );
+    await fetch(`http://127.0.0.1:${port}/api/shutdown`, { method: "POST" });
+    await vi.waitFor(() =>
+      expect(lines).toEqual(["error onShutdown failed: boom"]),
+    );
+  });
+
+  it("logs a server error through the logger", async () => {
+    const port = await freePort();
+    const lines: string[] = [];
+    open.push(
+      await startServer({
+        port,
+        version: "1",
+        onShutdown: () => {},
+        log: createLogger("error", (l) => lines.push(l)),
+      }),
+    );
+    (created.at(-1) as Server).emit("error", new Error("runtime"));
+    expect(lines).toEqual(["error server error: runtime"]);
   });
 
   it("POST /api/status returns 405", async () => {
