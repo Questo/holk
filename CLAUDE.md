@@ -33,6 +33,49 @@ Run build, test and lint after every change. Report failures as they are.
 - Session log parsing must skip entries it cannot parse.
 - Keep it simple. Do not add features that the SPEC does not ask for.
 
+## Team flow
+
+The user is the project lead. The main session coordinates and delegates to agents in
+`.claude/agents/`. Agents prepare work. The user decides.
+
+### Agents
+
+- `architect`: drafts ADRs in `docs/adr/`. Exists.
+- `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
+- `ux`: writes UX specs for UI work. Planned.
+- `developer`: implements one `ready` issue in one package. Planned.
+- `tester`: checks acceptance criteria and writes integration tests. Planned.
+
+Do not delegate to an agent that does not exist. Tell the user instead.
+
+### Feature flow
+
+1. The user describes the feature.
+2. The SPEC changes first. Nothing is built that the SPEC does not describe.
+3. If the feature needs a new dependency, a `packages/shared` change or a technology
+   choice, the architect drafts an ADR. The user accepts it.
+4. For UI work, a UX spec comes before the issues.
+5. The requirements agent drafts issues. The user approves the drafts. The issues
+   are created with `needs-review`. The user sets `ready`.
+6. The developer takes one `ready` issue and prepares a pull request.
+7. The tester checks the acceptance criteria.
+8. The user reviews and merges.
+
+### Issues
+
+- Template: `.github/ISSUE_TEMPLATE/task.md`.
+- One issue, one package, one pull request.
+- Only `ready` issues go to the developer.
+- An issue links the SPEC and ADRs. It does not copy them.
+
+### Decisions only the user makes
+
+- Accept an ADR.
+- Create an issue, and set `ready`.
+- Change the SPEC. An agent edits it only when the user asks.
+- Add a dependency.
+- Commit, push and merge.
+
 ## Ask before
 
 - Add, remove or upgrade a dependency.
