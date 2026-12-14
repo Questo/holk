@@ -131,7 +131,8 @@ Retention: keep all data in version 1.
 ### Storage
 
 - One SQLite file, `holk.db`, in the `holk` folder of the user data directory
-  (`~/.local/share/holk` on Linux, `~/Library/Application Support/holk` on macOS,
+  (`$XDG_DATA_HOME/holk` on Linux, or `~/.local/share/holk` if it is unset, empty or not an absolute path;
+  `~/Library/Application Support/holk` on macOS,
   `%LOCALAPPDATA%\holk` on Windows).
 - The daemon sets `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000` and
   `foreign_keys=ON` when it opens the file.
@@ -188,7 +189,8 @@ project, with back-off on errors and rate limits.
 ## 10. Configuration
 
 - One JSON file, `config.json`, in the `holk` folder of the user config directory
-  (`~/.config/holk` on Linux, `~/Library/Application Support/holk` on macOS,
+  (`$XDG_CONFIG_HOME/holk` on Linux, or `~/.config/holk` if it is unset, empty or not an absolute path;
+  `~/Library/Application Support/holk` on macOS,
   `%APPDATA%\holk` on Windows). The dashboard writes it. The user may edit it by
   hand. It holds no secrets.
 - The daemon reads the file at start. A hand edit applies after a restart.
