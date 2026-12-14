@@ -42,7 +42,7 @@ The user is the project lead. The main session coordinates and delegates to agen
 
 - `architect`: drafts ADRs in `docs/adr/`. Exists.
 - `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
-- `ux`: writes UX specs for UI work. Planned.
+- `ux`: writes UX specs in `docs/ux/` for UI work. Exists.
 - `developer`: implements one `ready` issue in one package, using TDD. Exists.
 - `tester`: checks acceptance criteria and writes integration tests. Planned.
 

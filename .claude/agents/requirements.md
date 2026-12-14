@@ -42,7 +42,8 @@ ADRs or the SPEC.
 - Cite SPEC sections and ADRs by link. Do not copy their text.
 - List blockers in "Blocked by". Include issues and ADRs.
 - If a decision is missing, write "needs ADR". Do not guess. Suggest an architect task.
-- Put UI work behind a UX spec. If none exists, write "needs UX spec".
+- Put UI work behind a UX spec. Look for `docs/ux/<screen>.md`. Link it in "Read first".
+  If none exists, or its status is not `accepted`, write "needs UX spec" in "Blocked by".
 - Fill the `TDD:` line under "Verify". Write `yes` by default. Write `no (reason)` only
   when the issue has no testable behavior, such as config, docs or scaffold work.
 - Mark each unverified claim as "unverified".
