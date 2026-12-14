@@ -60,11 +60,11 @@ Follow TDD for each acceptance criterion, one at a time:
 
 - For a bug fix, write a test that reproduces the bug first. Confirm it fails.
 - Never edit a test to make it pass. Change a test only if the criterion changed.
-- Use fixtures for input data, such as session logs and host responses.
+- Use fixtures for input data, such as session logs and provider responses.
 
 ### Package exceptions
 
-- `shared`, `daemon`, `hosts`: TDD is the default. Use it.
+- `shared`, `daemon`, `providers`: TDD is the default. Use it.
 - `os`, `hook`, `web`: write tests first for pure logic only. Put the logic in a
   plain function and test that function first. Do not mock the desktop, the keyring
   or the DOM to get a test. List the checks that need a human or a real desktop in

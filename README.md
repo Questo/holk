@@ -12,7 +12,7 @@ matter to you.
 
 - Show all live AI sessions: working, idle, or waiting for input.
 - Track AI usage (tokens, estimated cost, active time) per client, project and ticket.
-- Collect pull requests, comments and reviews from your code hosts.
+- Collect pull requests, comments and reviews from your git providers.
 - Notify you only about events aimed at you.
 - Keep a history of what happened in each project.
 - Show an optional owl mascot. You can turn it off.

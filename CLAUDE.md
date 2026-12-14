@@ -17,7 +17,7 @@ Run build, test and lint after every change. Report failures as they are.
 
 - `packages/shared`: event types and the provider interface.
 - `packages/daemon`: store, config, AI usage, notification rules, web server.
-- `packages/hosts`: provider implementations (Azure DevOps).
+- `packages/providers`: provider implementations (Azure DevOps).
 - `packages/os`: notifications, keyring, paths, autostart, tray.
 - `packages/hook`: Claude Code hook entry. Imports only `@holk/shared`.
 - `packages/web`: dashboard UI.

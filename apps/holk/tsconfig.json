@@ -5,7 +5,7 @@
   "references": [
     { "path": "../../packages/shared" },
     { "path": "../../packages/daemon" },
-    { "path": "../../packages/hosts" },
+    { "path": "../../packages/providers" },
     { "path": "../../packages/os" },
     { "path": "../../packages/hook" },
     { "path": "../../packages/web" }

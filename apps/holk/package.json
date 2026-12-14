@@ -11,7 +11,7 @@
   "dependencies": {
     "@holk/shared": "workspace:*",
     "@holk/daemon": "workspace:*",
-    "@holk/hosts": "workspace:*",
+    "@holk/providers": "workspace:*",
     "@holk/os": "workspace:*",
     "@holk/hook": "workspace:*",
     "@holk/web": "workspace:*"
