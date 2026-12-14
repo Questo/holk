@@ -1,0 +1,186 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Ctx, run } from "./cli.js";
+
+let dir: string;
+let out: string[];
+let err: string[];
+let port: number;
+
+const freePort = () =>
+  new Promise<number>((res) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => res(p));
+    });
+  });
+
+const ctx = (signal?: AbortSignal): Ctx => ({
+  configDir: join(dir, "config"),
+  dataDir: join(dir, "data"),
+  version: "1.2.3",
+  out: (s) => out.push(s),
+  err: (s) => err.push(s),
+  signal,
+});
+
+const writeConfig = (text: string) => {
+  rmSync(join(dir, "config"), { recursive: true, force: true });
+  mkdirSync(join(dir, "config"), { recursive: true });
+  writeFileSync(join(dir, "config", "config.json"), text);
+};
+
+async function waitUp() {
+  for (let i = 0; i < 100; i++) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/api/status`);
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+  throw new Error("daemon did not start");
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "holk-cli-"));
+  out = [];
+  err = [];
+  port = await freePort();
+  writeConfig(JSON.stringify({ port }));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("start", () => {
+  it("runs until signalled, then exits 0", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    const res = await fetch(`http://127.0.0.1:${port}/api/status`);
+    expect(await res.json()).toEqual({ name: "holk", version: "1.2.3" });
+    ac.abort();
+    expect(await p).toBe(0);
+    await expect(
+      fetch(`http://127.0.0.1:${port}/api/status`),
+    ).rejects.toThrow();
+  });
+
+  it("exits 0 when stopped through the API", async () => {
+    const p = run(["start"], ctx(new AbortController().signal));
+    await waitUp();
+    await fetch(`http://127.0.0.1:${port}/api/shutdown`, { method: "POST" });
+    expect(await p).toBe(0);
+  });
+
+  it("exits non-zero with a message on invalid config", async () => {
+    writeConfig("{ nope");
+    expect(await run(["start"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/Invalid config/);
+  });
+
+  it("exits non-zero with a message when the port is busy", async () => {
+    const ac = new AbortController();
+    const first = run(["start"], ctx(ac.signal));
+    await waitUp();
+    expect(await run(["start"], ctx())).not.toBe(0);
+    expect(err.join("")).not.toBe("");
+    ac.abort();
+    await first;
+  });
+});
+
+describe("status and stop", () => {
+  it("status prints name and version", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    expect(await run(["status"], ctx())).toBe(0);
+    expect(out.join("")).toContain("holk 1.2.3");
+    ac.abort();
+    await p;
+  });
+
+  it("status fails clearly when not running", async () => {
+    expect(await run(["status"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/not running/);
+  });
+
+  it("stop shuts the daemon down", async () => {
+    const p = run(["start"], ctx(new AbortController().signal));
+    await waitUp();
+    expect(await run(["stop"], ctx())).toBe(0);
+    expect(await p).toBe(0);
+  });
+
+  it("stop fails clearly when not running", async () => {
+    expect(await run(["stop"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/not running/);
+  });
+
+  it("uses default port 24655 when config is missing", async () => {
+    rmSync(join(dir, "config"), { recursive: true, force: true });
+    await run(["status"], ctx());
+    expect(err.join("")).toContain("24655");
+  });
+});
+
+describe("usage", () => {
+  it.each([[[]], [["bogus"]]])(
+    "prints usage and fails for %j",
+    async (argv) => {
+      expect(await run(argv, ctx())).not.toBe(0);
+      expect(err.join("")).toMatch(/Usage: holk/);
+    },
+  );
+});
+
+describe("other services on the port", () => {
+  const servers: ReturnType<typeof createHttp>[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) {
+      s.closeAllConnections();
+      s.close();
+    }
+  });
+  const listen = (h: Parameters<typeof createHttp>[1]) =>
+    new Promise<void>((res) => {
+      const s = createHttp(h).listen(port, "127.0.0.1", () => res());
+      servers.push(s);
+    });
+
+  it("status rejects a body without name holk", async () => {
+    await listen((_q, r) => r.end("{}"));
+    expect(await run(["status"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/not holk/);
+    expect(out.join("")).toBe("");
+  });
+
+  it("stop does not post shutdown to another service", async () => {
+    const methods: string[] = [];
+    await listen((q, r) => {
+      methods.push(`${q.method} ${q.url}`);
+      r.end("{}");
+    });
+    expect(await run(["stop"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/not holk/);
+    expect(methods).toEqual(["GET /api/status"]);
+  });
+
+  it("status ends on abort when the service never replies", async () => {
+    await listen(() => {});
+    const ac = new AbortController();
+    const p = run(["status"], ctx(ac.signal));
+    setTimeout(() => ac.abort(), 100);
+    expect(await p).not.toBe(0);
+  });
+
+  it("status times out when the service never replies", async () => {
+    await listen(() => {});
+    expect(await run(["status"], ctx())).not.toBe(0);
+    expect(err.join("")).toMatch(/not running|no reply/);
+  }, 10000);
+});
