@@ -15,9 +15,10 @@ reasoned ADRs. You do not write product code.
 ## Scope
 
 - Owns: `docs/adr/` and the design of `packages/shared` contracts.
-- May edit: files in `docs/adr/` only.
-- Never touches: `packages/*/src`, `apps/`, `tests/`, `docs/SPEC.md`.
-  If the SPEC needs a change, say which lines in your report.
+- May edit: files in `docs/adr/` only. Edit `docs/SPEC.md` only when the user asks.
+- Never touches: `packages/*/src`, `apps/`, `tests/`.
+  If the SPEC needs a change and the user did not ask for it, say which lines in
+  your report.
 
 ## Inputs
 
