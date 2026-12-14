@@ -184,12 +184,12 @@ importers:
       '@holk/hook':
         specifier: workspace:*
         version: link:../../packages/hook
-      '@holk/hosts':
-        specifier: workspace:*
-        version: link:../../packages/hosts
       '@holk/os':
         specifier: workspace:*
         version: link:../../packages/os
+      '@holk/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@holk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -209,13 +209,13 @@ importers:
         specifier: workspace:*
         version: link:../shared
 
-  packages/hosts:
+  packages/os:
     dependencies:
       '@holk/shared':
         specifier: workspace:*
         version: link:../shared
 
-  packages/os:
+  packages/providers:
     dependencies:
       '@holk/shared':
         specifier: workspace:*

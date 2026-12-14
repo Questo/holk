@@ -1,5 +1,5 @@
 {
-  "name": "@holk/hosts",
+  "name": "@holk/providers",
   "version": "0.0.0",
   "private": true,
   "type": "module",

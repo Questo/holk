@@ -34,7 +34,7 @@ Usage and history roll up at every level.
 - Time since last activity.
 - Tokens and estimated cost so far.
 
-**Needs attention (host events aimed at the user)**
+**Needs attention (provider events aimed at the user)**
 
 - Review requested, comment on own PR, reply, mention, approval or rejection.
 - Each item links to the PR or comment.
@@ -54,8 +54,8 @@ Usage and history roll up at every level.
 
 **Settings**
 
-- Add and edit clients, projects, paths, host connections.
-- Add-project flow: pick a path, the app pre-fills host and repo from the git remote,
+- Add and edit clients, projects, paths, provider connections.
+- Add-project flow: pick a path, the app pre-fills provider and repo from the git remote,
   the user confirms.
 - Colors: client color, project inherits unless overridden.
 - Ticket regex: client default, project override.

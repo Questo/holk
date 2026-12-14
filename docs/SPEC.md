@@ -5,7 +5,7 @@ Status: draft v0.1. Layout of the dashboard is open and owned by UX (see `UX-BRI
 ## 1. Problem
 
 A consultant works for several clients and projects at once. The work is spread over
-several hosts (Azure DevOps, GitHub, Bitbucket). The consultant also runs many AI
+several providers (Azure DevOps, GitHub, Bitbucket). The consultant also runs many AI
 sessions at the same time and jumps between them.
 
 - Pull request and comment news is lost in email noise.
@@ -15,7 +15,7 @@ sessions at the same time and jumps between them.
 
 ## 2. Goals
 
-- One local tool that collects host activity and AI usage across all clients.
+- One local tool that collects provider activity and AI usage across all clients.
 - Clickable desktop notifications, only for events aimed at the user.
 - A live overview of all AI sessions.
 - AI usage per client, project and ticket.
@@ -32,11 +32,11 @@ sessions at the same time and jumps between them.
 
 ## 4. Concepts
 
-- **Client**: a customer. Holds host connections, a color, a default ticket regex.
+- **Client**: a customer. Holds provider connections, a color, a default ticket regex.
 - **Project**: belongs to one client. Holds paths. May override color and ticket regex.
-- **Path**: a directory on disk, in one project. Has one host connection. The repo
+- **Path**: a directory on disk, in one project. Has one provider connection. The repo
   (organization, repository) pre-fills from the git remote.
-- **Host connection**: a host account for a client (for example one Azure DevOps
+- **Provider connection**: a provider account for a client (for example one Azure DevOps
   organization). Has its own token in the OS keyring.
 - **Session**: one AI session, keyed by the Claude Code session ID.
 - **Ticket**: an id parsed from a branch name by regex.
@@ -50,9 +50,15 @@ One TypeScript process on Node. The code is a pnpm workspace. It is published as
 one npm package (`holk`).
 
 - **Daemon**: runs in the background, started by a user-level autostart entry.
+  `holk start` runs it in the foreground. The autostart entry runs the same command.
+  Only one instance runs: the daemon binds the port and exits with an error if the
+  port is busy. `holk stop` sends a shutdown request to the daemon. `holk status`
+  asks the daemon for its name and version.
+  The daemon logs to stderr. The autostart entry decides where logs go. Logs never
+  hold tokens.
 - **Collector (AI)**: Claude Code hooks send session events. The daemon reads the
   session logs for token counts.
-- **Collector (host)**: timer-based polling through a provider interface.
+- **Collector (provider)**: timer-based polling through a provider interface.
 - **Store**: SQLite. Append-only raw events. Totals are computed from events.
 - **Web app**: local dashboard and settings UI, served by the daemon.
 - **Notifier**: OS desktop notifications.
@@ -66,7 +72,7 @@ separate modules.
 
 - `packages/shared`: event types and the provider interface.
 - `packages/daemon`: store, config, AI usage, notification rules, web server.
-- `packages/hosts`: provider implementations. Only Azure DevOps in version 1.
+- `packages/providers`: provider implementations. Only Azure DevOps in version 1.
 - `packages/os`: notifications, keyring, paths, autostart, tray.
 - `packages/hook`: the Claude Code hook entry. It has few imports, so it starts fast.
 - `packages/web`: dashboard and settings UI.
@@ -78,9 +84,19 @@ Rules:
 - `hook` imports only `shared`. It must not import `daemon`, `os` or `web`.
 - Only `os` holds platform-specific code.
 
+### Web API
+
+- JSON over HTTP. All endpoints are under `/api`. Bodies are JSON.
+- An error uses the right HTTP status and the body `{"error":"<message>"}`.
+- Step 1 endpoints: `GET /api/status` returns `{"name":"holk","version":"<version>"}`.
+  `POST /api/shutdown` stops the daemon.
+- `GET /` returns a built-in placeholder page that shows that Holk runs, and the
+  version. The dashboard (step 6) replaces it.
+
 ### Tooling
 
 - Package manager: pnpm. Node 24.15 or later. SQLite: built-in `node:sqlite` (ADR 0001).
+- Web server: built-in `node:http` in version 1.
 - Tests: Vitest. Lint and format: Biome. One config for each, at the repo root.
 
 ## 6. Data model
@@ -90,19 +106,51 @@ to ticket) are applied when reading, so a rule change also fixes old data.
 
 Event kinds:
 
-- Session: started, stopped, waiting for input, message with token usage.
-- Host: PR opened or updated, review requested, comment, reply, mention,
+- Session: started, stopped, prompt submitted, turn finished (idle), waiting for
+  input, message with token usage.
+- Provider: PR opened or updated, review requested, comment, reply, mention,
   approval or rejection, PR completed or abandoned.
 
-Each event stores: time, kind, session ID or host item ID, path or repo, branch,
-and a payload (token counts, URL, author, text excerpt).
+Events live in one table, `events`. Each row stores: `time` (UTC, milliseconds),
+`kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider),
+`branch`, a JSON `payload` (token counts, URL, author, text excerpt), and a
+`dedup_key`. The key is unique and may be `NULL`, never an empty string. The store
+ignores an insert whose key already exists.
+
+Dedup keys:
+
+- Token message: the Claude message ID. One message can appear in several log
+  entries with the same usage. The key prevents double counting.
+- Provider event: built from the provider, organization, repository, item ID, the
+  event kind and a change marker. Polling the same fact twice gives the same key.
+  Two kinds on one item never share a key.
+- Hook event: `NULL`. Each hook call is one event.
 
 Retention: keep all data in version 1.
+
+### Storage
+
+- One SQLite file, `holk.db`, in the `holk` folder of the user data directory
+  (`~/.local/share/holk` on Linux, `~/Library/Application Support/holk` on macOS,
+  `%LOCALAPPDATA%\holk` on Windows).
+- The daemon sets `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000` and
+  `foreign_keys=ON` when it opens the file.
+- The schema version is in `PRAGMA user_version`. Migration steps are in code and
+  only go forward. The daemon runs missing steps at start, each in one transaction.
+  Before it migrates, it copies `holk.db` to `holk.db.bak`.
+- If the database is newer than the daemon, the daemon stops with an error.
 
 ## 7. AI usage tracking
 
 - **Live state** comes from Claude Code hooks. Hooks must exit fast, use a short
   timeout, and fail silently. A broken hook must never slow or block a session.
+  A hook sends its event as an HTTP POST to `http://127.0.0.1:<port>/api/hook`.
+  `holk install` writes the port into the hook command. If the daemon is down, the
+  hook exits silently and the event is lost. Token usage is not lost, because the
+  daemon reads it from the session logs. The hook gives up after 1 second.
+- **Session state**: running after a prompt, idle after a turn finishes, waiting for
+  input after a permission or question prompt. The state "waiting" ends at the next
+  prompt or turn end.
 - **Usage** (tokens in, out, cache) comes from the session logs.
 - **Project mapping**: the session working directory is matched to project paths.
   The longest matching prefix wins. Git worktrees resolve to the main repository
@@ -117,9 +165,9 @@ Retention: keep all data in version 1.
 - **Cost**: tokens times a local, editable price table per model. Label as estimate.
 - **Rollups**: client, project, ticket.
 
-## 8. Host tracking
+## 8. Provider tracking
 
-A provider interface, host-neutral:
+A provider interface:
 
 - list pull requests
 - list comments
@@ -139,19 +187,44 @@ project, with back-off on errors and rate limits.
 
 ## 10. Configuration
 
-- One JSON file in the user config directory. The dashboard writes it. The user may
-  edit it by hand. It holds no secrets.
+- One JSON file, `config.json`, in the `holk` folder of the user config directory
+  (`~/.config/holk` on Linux, `~/Library/Application Support/holk` on macOS,
+  `%APPDATA%\holk` on Windows). The dashboard writes it. The user may edit it by
+  hand. It holds no secrets.
+- The daemon reads the file at start. A hand edit applies after a restart.
+- A missing file means defaults. The dashboard creates the file on the first save.
+- An invalid file (bad JSON or bad values) stops the daemon with an error that names
+  the file and the problem. The daemon never overwrites an invalid file.
+- The dashboard writes the file atomically (temp file, then rename).
 - Tokens are in the OS keyring only.
-- Add-client and add-project flows: pick a path, read the git remote, pre-fill host
+- Add-client and add-project flows: pick a path, read the git remote, pre-fill provider
   and repo, user confirms or edits.
 - Colors: client color, project inherits unless overridden. Used for tags.
+- Setting `port`: the port of the web server. Default: `24655`.
+  If the port is busy, the daemon exits with a clear error. It does not pick
+  another port, because the hooks need a fixed address.
+- Setting `logLevel`: `error`, `warn`, `info` or `debug`. Default: `info`.
+- Setting `activeGapMinutes`: the gap that ends an active period. Default: 5.
+- Setting `prices`: the price table. Per model: price per million tokens for `input`,
+  `output`, `cacheWrite` and `cacheRead`. A model with no price has no cost estimate.
+- Other keys: `clients` (`id`, `name`, `color`, `ticketRegex`, `connections` with
+  `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
+  `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path`,
+  `connectionId`, `repo`).
+- The daemon validates the file with its own checks and uses no schema library.
 - Setting `mascot`: on or off (the owl). Default: on.
 
 ## 11. Security
 
-- The web server listens on `127.0.0.1` only.
-- Reject requests with a wrong `Host` or `Origin` header. This blocks web pages in
+- The web server listens on `127.0.0.1` only, on the configured `port`.
+- Accept only the `Host` values `127.0.0.1:<port>` and `localhost:<port>`.
+  Reject all other `Host` values.
+- Reject requests with a wrong `Origin` header. The allowed `Origin` values are
+  `http://127.0.0.1:<port>` and `http://localhost:<port>`. This blocks
   the browser from reading local data.
+- Accept requests with no `Origin` header. Browsers send `Origin` on cross-site
+  requests, so only non-browser clients (hooks, `curl`) arrive without it.
+  `GET` requests must not change state.
 - Tokens never go in the config file or the database.
 - The installer shows the change to the Claude Code settings and asks before it
   writes the hooks.
@@ -187,6 +260,8 @@ Verified on the developer machine (Fedora, Sway on Wayland, Node 24, 2026-12-14)
   `cache_creation_input_tokens`, `cache_read_input_tokens`), `gitBranch`, `cwd`,
   `sessionId`, `timestamp` and `message.model`. Checked on one recent session file
   (40 assistant entries, all with `gitBranch`).
+- In one session log, 12 of 35 assistant entries shared a `message.id` with another
+  entry. The shared entries had identical `usage` and different `uuid` values.
 - The notification server is `mako`. It reports the `actions` capability, so click
   handling through D-Bus is possible.
 - A StatusNotifierWatcher is on the session bus, so tray icons work on this desktop.

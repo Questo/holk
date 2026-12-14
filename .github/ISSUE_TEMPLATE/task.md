@@ -10,7 +10,7 @@ labels: ["needs-review"]
 
 ## Package
 
-<One of: shared, daemon, hosts, os, hook, web, apps/holk.
+<One of: shared, daemon, providers, os, hook, web, apps/holk.
 If you need more than one, split the issue.>
 
 ## Read first
