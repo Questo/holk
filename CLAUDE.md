@@ -44,7 +44,7 @@ The user is the project lead. The main session coordinates and delegates to agen
 - `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
 - `ux`: writes UX specs in `docs/ux/` for UI work. Exists.
 - `developer`: implements one `ready` issue in one package, using TDD. Exists.
-- `tester`: checks acceptance criteria and writes integration tests. Planned.
+- `tester`: checks acceptance criteria and writes integration tests. Exists.
 
 Do not delegate to an agent that does not exist. Tell the user instead.
 
@@ -58,8 +58,10 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 5. The requirements agent drafts issues. The user approves the drafts. The issues
    are created with `needs-review`. The user sets `ready`.
 6. The developer takes one `ready` issue and prepares a pull request.
-7. The tester checks the acceptance criteria.
-8. The user reviews and merges.
+7. The tester checks the acceptance criteria. A failure goes back to the developer.
+8. The user runs `/code-review` on the pull request and reads the findings. The user
+   decides which findings go back to the developer.
+9. The user reviews and merges.
 
 ### Issues
 
