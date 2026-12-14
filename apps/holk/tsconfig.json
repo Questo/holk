@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "dist", "rootDir": "src" },
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/daemon" },
+    { "path": "../../packages/hosts" },
+    { "path": "../../packages/os" },
+    { "path": "../../packages/hook" },
+    { "path": "../../packages/web" }
+  ]
+}

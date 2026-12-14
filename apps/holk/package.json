@@ -1,0 +1,16 @@
+{
+  "name": "holk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "@holk/shared": "workspace:*",
+    "@holk/daemon": "workspace:*",
+    "@holk/hosts": "workspace:*",
+    "@holk/os": "workspace:*",
+    "@holk/hook": "workspace:*",
+    "@holk/web": "workspace:*"
+  }
+}
