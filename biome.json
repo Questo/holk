@@ -1,7 +1,14 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!.github/ISSUE_TEMPLATE", "!.claude/agents"] },
+  "files": {
+    "includes": [
+      "**",
+      "!.github/ISSUE_TEMPLATE",
+      "!.claude/agents",
+      "!.claude/settings.local.json"
+    ]
+  },
   "formatter": { "useEditorconfig": true },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } }
 }
