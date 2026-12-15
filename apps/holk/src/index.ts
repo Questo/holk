@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { configDir, dataDir } from "@holk/os";
 import { run } from "./cli.js";
