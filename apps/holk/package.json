@@ -4,19 +4,25 @@
   "private": true,
   "type": "module",
   "bin": {
-    "holk": "dist/index.js"
+    "holk": "dist/holk.js"
   },
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "scripts": {
+    "bundle": "rolldown -c rolldown.config.ts"
+  },
+  "files": [
+    "dist/holk.js",
+    "dist/hook.js"
+  ],
   "engines": {
     "node": ">=24.15.0"
   },
-  "dependencies": {
+  "devDependencies": {
     "@holk/shared": "workspace:*",
     "@holk/daemon": "workspace:*",
     "@holk/providers": "workspace:*",
     "@holk/os": "workspace:*",
     "@holk/hook": "workspace:*",
-    "@holk/web": "workspace:*"
+    "@holk/web": "workspace:*",
+    "rolldown": "~1.4.0"
   }
 }
