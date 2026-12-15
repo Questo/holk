@@ -6,7 +6,12 @@ Holk runs in the background on your machine. It collects pull request activity a
 AI usage in one place and sends clickable desktop notifications for the events that
 matter to you.
 
-> **Status:** design phase. There is no code yet. See [`docs/`](docs/).
+*Holk* is Swedish for a nest box: the small wooden house that birds, such as owls,
+live in. Holk is the home for your owl.
+
+> **Status:** early development. The daemon, the local web server and the `start`,
+> `stop` and `status` commands exist. The hook, the providers and the dashboard are
+> not finished. See [`docs/`](docs/).
 
 ## What it will do
 
@@ -28,6 +33,8 @@ matter to you.
 
 - [`docs/SPEC.md`](docs/SPEC.md): the full specification.
 - [`docs/UX-BRIEF.md`](docs/UX-BRIEF.md): the brief for the UX designer.
+- [`docs/adr/`](docs/adr/): architecture decision records.
+- [`docs/team-flow.md`](docs/team-flow.md): how the agent team builds features.
 
 ## License
 
