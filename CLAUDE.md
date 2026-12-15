@@ -41,6 +41,7 @@ The user is the project lead. The main session coordinates and delegates to agen
 ### Agents
 
 - `architect`: drafts ADRs in `docs/adr/`. Exists.
+- `spec-advisor`: gives options and a recommendation for one SPEC gap. Read-only. Exists.
 - `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
 - `ux`: writes UX specs in `docs/ux/` for UI work. Exists.
 - `developer`: implements one `ready` issue in one package, using TDD. Exists.
