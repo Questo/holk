@@ -6,7 +6,7 @@ Holk runs in the background on your machine. It collects pull request activity a
 AI usage in one place and sends clickable desktop notifications for the events that
 matter to you.
 
-*Holk* is Swedish for a nest box: the small wooden house that birds, such as owls,
+_Holk_ is Swedish for a nest box: the small wooden house that birds, such as owls,
 live in. Holk is the home for your owl.
 
 > **Status:** early development. The daemon, the local web server and the `start`,
