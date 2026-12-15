@@ -90,6 +90,37 @@ Rules:
 - An error uses the right HTTP status and the body `{"error":"<message>"}`.
 - Step 1 endpoints: `GET /api/status` returns `{"name":"holk","version":"<version>"}`.
   `POST /api/shutdown` stops the daemon.
+- Step 2 and 3 endpoints. The daemon applies path, ticket, cost and active-time rules
+  when it reads (SPEC 6). The dashboard polls every 2 seconds. There is no push in
+  version 1.
+  - `from` and `to` are UTC milliseconds. The range is `[from, to)`. The default `to`
+    is now. The default `from` is `to` minus 24 hours. A bad value gives 400.
+  - `GET /api/usage?groupBy=client|project|ticket` (default `project`) returns
+    `{"rows":[...]}`. A row holds the group keys down to its level (`clientId`,
+    `projectId`, `ticket`) and `input`, `output`, `cacheWrite`, `cacheRead`, `cost`,
+    `unpricedModels` and `activeMs` (see Time spent in SPEC 7). Keys below the group level are absent. A `null`
+    key means "Unassigned" (no project) or "no ticket".
+  - `GET /api/sessions` returns `{"sessions":[...]}`, newest `lastTime` first. It lists
+    each session with any event in the range. Fields: `id`, `state`, `path`, `branch`,
+    `clientId`, `projectId`, `ticket`, `firstTime`, `lastTime` and the same totals as a
+    usage row. `path`, `branch` and `ticket` come from the latest event. Totals cover
+    the range only.
+  - `state` is `running`, `idle`, `waiting`, `ended` or `unknown`. It comes from the
+    latest hook event at any time, not only inside the range. `unknown` means no hook
+    event yet. A session whose last event of any kind is older than 4 hours is
+    `ended`, so a crashed session does not stay `running`.
+  - `cost` is the sum of the priced tokens in USD, labelled as an estimate. `unpricedModels`
+    lists the models left out of `cost`. `cost` is `null` if no token in the row has a
+    price.
+  - `POST /api/assign` with `{"path","projectId"}` adds a path rule to an existing
+    project. The daemon stores the main repository root of `path` (or `path` itself
+    outside git) and returns `{"path","projectId"}`. It gives 400 for a bad field or an
+    unknown project, 405, 409 if the path is already a rule or the config file is
+    invalid, and 413 for a body over 64 KB.
+  - `POST /api/hook`: the body is `HookPost` (ADR 0002), checked by hand. `kind` is one
+    of the five hook kinds. `sessionId` and `cwd` are non-empty strings. Extra fields
+    are ignored. The response is 204 on success, 400 for bad JSON or a bad field, 405
+    for the wrong method and 413 for a body over 64 KB.
 - `GET /` returns a built-in placeholder page that shows that Holk runs, and the
   version. The dashboard (step 6) replaces it.
 
@@ -111,7 +142,8 @@ Event kinds:
 - Provider: PR opened or updated, review requested, comment, reply, mention,
   approval or rejection, PR completed or abandoned.
 
-Events live in one table, `events`. Each row stores: `time` (UTC, milliseconds),
+Events live in one table, `events`. Read progress lives in a second table, `log_files`
+(see Storage). Each `events` row stores: `time` (UTC, milliseconds),
 `kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider),
 `branch`, a JSON `payload` (token counts, URL, author, text excerpt), and a
 `dedup_key`. The key is unique and may be `NULL`, never an empty string. The store
@@ -140,6 +172,9 @@ Retention: keep all data in version 1.
   only go forward. The daemon runs missing steps at start, each in one transaction.
   Before it migrates, it copies `holk.db` to `holk.db.bak`.
 - If the database is newer than the daemon, the daemon stops with an error.
+- The migrations add an index on `events(kind, time)`.
+- Table `log_files` (`path` primary key, `offset`) holds the read progress of the log
+  reader. It is not an event, so it is not append-only.
 
 ## 7. AI usage tracking
 
@@ -149,10 +184,27 @@ Retention: keep all data in version 1.
   `holk install` writes the port into the hook command. If the daemon is down, the
   hook exits silently and the event is lost. Token usage is not lost, because the
   daemon reads it from the session logs. The hook gives up after 1 second.
+- **Hook command**: `node <absolute path>/dist/hook.js <port>`. The hook reads one JSON
+  object from stdin and maps `hook_event_name`: `SessionStart` to `session.started`,
+  `SessionEnd` to `session.stopped`, `UserPromptSubmit` to `session.prompt`, `Stop` to
+  `session.idle`, and `Notification` with `notification_type` `permission_prompt` or
+  `elicitation_dialog` to `session.waiting`. It drops all other input. It posts
+  `HookPost` with `session_id` as `sessionId`, and `cwd`. It never prints to stdout and
+  always exits 0. It quits after 1 second, including the stdin read. If the port
+  argument is missing or bad, it exits silently.
+- **Hook entries** go in the user-level `~/.claude/settings.json`: one entry with the
+  hook command and `timeout: 2` on each of the five events, with no matcher.
 - **Session state**: running after a prompt, idle after a turn finishes, waiting for
   input after a permission or question prompt. The state "waiting" ends at the next
   prompt or turn end.
 - **Usage** (tokens in, out, cache) comes from the session logs.
+- **Log reader**: at start and every 2 seconds, the daemon finds `*.jsonl` files under
+  `~/.claude/projects`, including subfolders (subagent logs). It reads each file from its
+  saved byte offset and only processes complete lines. It saves the offset after it
+  stores the events. If a file is shorter than its offset, the reader starts again at 0.
+  Each assistant entry with `message.id` and `message.usage` gives one `session.message`
+  event: `time` from `timestamp`, `itemId` from `sessionId`, `path` from `cwd`, `branch`
+  from `gitBranch`. The reader skips all other entries and all lines it cannot parse.
 - **Project mapping**: the session working directory is matched to project paths.
   The longest matching prefix wins. Git worktrees resolve to the main repository
   through git and map to the same project automatically.
@@ -160,9 +212,15 @@ Retention: keep all data in version 1.
   inside a session is counted right. The client holds the default regex. A project
   can override it.
 - **Unassigned**: a session with no matching path goes to an "Unassigned" bucket.
-  One action assigns it and saves a path rule.
-- **Time spent**: active time. A gap longer than 5 minutes between events ends the
-  active period. The gap is configurable.
+  One action (`POST /api/assign`) assigns it to an existing project and saves a path
+  rule. The rule applies at once, also to old data.
+- **Time spent**: active time. It comes from `session.message` events only. In one
+  session, two events that follow each other with a gap of at most `activeGapMinutes`
+  give an active interval. A longer gap counts zero. The interval takes the project and
+  ticket of its first event. The read endpoints cut intervals at `from` and `to`. A row
+  counts overlapping intervals once (wall-clock time). Three parallel sessions for one
+  hour give one hour, and ticket rows can add up to more than their project row. Hooks
+  do not change active time.
 - **Cost**: tokens times a local, editable price table per model. Label as estimate.
 - **Rollups**: client, project, ticket.
 
@@ -191,13 +249,16 @@ project, with back-off on errors and rate limits.
 - One JSON file, `config.json`, in the `holk` folder of the user config directory
   (`$XDG_CONFIG_HOME/holk` on Linux, or `~/.config/holk` if it is unset, empty or not an absolute path;
   `~/Library/Application Support/holk` on macOS,
-  `%APPDATA%\holk` on Windows). The dashboard writes it. The user may edit it by
+  `%APPDATA%\holk` on Windows). The daemon writes it, on request from the dashboard. The user may edit it by
   hand. It holds no secrets.
-- The daemon reads the file at start. A hand edit applies after a restart.
-- A missing file means defaults. The dashboard creates the file on the first save.
+- The daemon reads the file at start. A hand edit applies after a restart or at the
+  next daemon write. `port` and `logLevel` apply only after a restart.
+- A missing file means defaults. The daemon creates the file on the first save.
 - An invalid file (bad JSON or bad values) stops the daemon with an error that names
   the file and the problem. The daemon never overwrites an invalid file.
-- The dashboard writes the file atomically (temp file, then rename).
+- The daemon reads the file again, makes the change, writes a temp file in the same
+  folder, checks it with the start-up checks, then renames it over the file. If the file
+  on disk is invalid, the daemon does not write and returns 409.
 - Tokens are in the OS keyring only.
 - Add-client and add-project flows: pick a path, read the git remote, pre-fill provider
   and repo, user confirms or edits.
@@ -207,7 +268,7 @@ project, with back-off on errors and rate limits.
   another port, because the hooks need a fixed address.
 - Setting `logLevel`: `error`, `warn`, `info` or `debug`. Default: `info`.
 - Setting `activeGapMinutes`: the gap that ends an active period. Default: 5.
-- Setting `prices`: the price table. Per model: price per million tokens for `input`,
+- Setting `prices`: the price table. Per model: price per million tokens, in US dollars (USD), for `input`,
   `output`, `cacheWrite` and `cacheRead`. A model with no price has no cost estimate.
 - Other keys: `clients` (`id`, `name`, `color`, `ticketRegex`, `connections` with
   `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
@@ -243,13 +304,15 @@ project, with back-off on errors and rate limits.
 ## 13. Build order
 
 1. Skeleton: daemon, SQLite, config file, web server with Host and Origin checks.
-2. AI usage: hooks, log reader, project and ticket mapping, cost, active time.
+2. AI usage: hooks, log reader, project and ticket mapping, cost, active time. Until
+   step 8, add the hook entries by hand.
 3. Session overview (live state).
 4. Azure DevOps provider, polling, event store.
 5. Notifier and click-to-open.
 6. Dashboard UI from the UX design.
 7. Tray and mascot.
-8. Installer and autostart.
+8. Installer and autostart. Remove the hand-added hook entries before you run
+   `holk install`.
 
 Steps 2 and 3 come first because they are local and need no tokens.
 
@@ -257,7 +320,7 @@ Steps 2 and 3 come first because they are local and need no tokens.
 
 Verified on the developer machine (Fedora, Sway on Wayland, Node 24, 2026-12-14):
 
-- Claude Code session logs (`~/.claude/projects/*/*.jsonl`) hold, on each assistant
+- Claude Code session logs (`~/.claude/projects/**/*.jsonl`) hold, on each assistant
   entry: `message.usage` (`input_tokens`, `output_tokens`,
   `cache_creation_input_tokens`, `cache_read_input_tokens`), `gitBranch`, `cwd`,
   `sessionId`, `timestamp` and `message.model`. Checked on one recent session file
@@ -268,7 +331,21 @@ Verified on the developer machine (Fedora, Sway on Wayland, Node 24, 2026-12-14)
   handling through D-Bus is possible.
 - A StatusNotifierWatcher is on the session bus, so tray icons work on this desktop.
 
+- 83 of 126 local log files were subagent logs, at
+  `<project>/<sessionId>/subagents/agent-*.jsonl`. Their entries have `isSidechain: true`,
+  the parent `sessionId` and their own `message.usage`. The glob `*/*.jsonl` misses them.
+  No message ID appeared in more than one file.
+- Active time on 1.2 days of real logs (42 sessions, no hooks): hooks add about 3%.
+  Summing parallel sessions shows up to 25% more than wall-clock time on one day. The
+  gap setting matters most: gaps of 3, 5, 10 and 15 minutes give 6.8, 8.4, 10.7 and
+  12.0 hours over the two days.
+- Log volume: 46 MB in 1.2 days, about 1.1 GB in 30 days (estimate).
+
 Not verified:
+
+- Whether `--resume` or `--fork-session` copies messages into a new file.
+- Whether `CLAUDE_CONFIG_DIR` moves the logs.
+- A file replaced at the same path with a larger size. Size alone does not detect it.
 
 - An end-to-end notification click (the capability exists, no click was tested).
 - Click support on macOS and Windows.
