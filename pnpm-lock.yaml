@@ -180,7 +180,7 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.2(@types/node@24.19.5))
 
   apps/holk:
-    dependencies:
+    devDependencies:
       '@holk/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
@@ -199,6 +199,9 @@ importers:
       '@holk/web':
         specifier: workspace:*
         version: link:../../packages/web
+      rolldown:
+        specifier: ~1.4.0
+        version: 1.4.0
 
   packages/daemon:
     dependencies:
