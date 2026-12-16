@@ -103,8 +103,9 @@ Rules:
   - `GET /api/sessions` returns `{"sessions":[...]}`, newest `lastTime` first. It lists
     each session with any event in the range. Fields: `id`, `state`, `path`, `branch`,
     `clientId`, `projectId`, `ticket`, `firstTime`, `lastTime` and the same totals as a
-    usage row. `path`, `branch` and `ticket` come from the latest event. Totals cover
-    the range only.
+    usage row. `path` comes from the latest event in the range. `branch` and `ticket`
+    come from the latest event in the range that has a branch, because hook events have
+    none. Totals cover the range only.
   - `state` is `running`, `idle`, `waiting`, `ended` or `unknown`. It comes from the
     latest hook event at any time, not only inside the range. `unknown` means no hook
     event yet. A session whose last event of any kind is older than 4 hours is
@@ -113,14 +114,15 @@ Rules:
     lists the models left out of `cost`. `cost` is `null` if no token in the row has a
     price.
   - `POST /api/assign` with `{"path","projectId"}` adds a path rule to an existing
-    project. The daemon stores the main repository root of `path` (or `path` itself
-    outside git) and returns `{"path","projectId"}`. It gives 400 for a bad field or an
+    project. The daemon stores the main repository root of `path` (from git, else from
+    `path_roots`, else `path` itself) and returns `{"path","projectId"}`. It gives 400 for a bad field or an
     unknown project, 405, 409 if the path is already a rule or the config file is
     invalid, and 413 for a body over 64 KB.
   - `POST /api/hook`: the body is `HookPost` (ADR 0002), checked by hand. `kind` is one
     of the five hook kinds. `sessionId` and `cwd` are non-empty strings. Extra fields
     are ignored. The response is 204 on success, 400 for bad JSON or a bad field, 405
-    for the wrong method and 413 for a body over 64 KB.
+    for the wrong method and 413 for a body over 64 KB. The daemon resolves the path
+    root after it responds.
 - `GET /` returns a built-in placeholder page that shows that Holk runs, and the
   version. The dashboard (step 6) replaces it.
 
@@ -142,8 +144,8 @@ Event kinds:
 - Provider: PR opened or updated, review requested, comment, reply, mention,
   approval or rejection, PR completed or abandoned.
 
-Events live in one table, `events`. Read progress lives in a second table, `log_files`
-(see Storage). Each `events` row stores: `time` (UTC, milliseconds),
+Events live in one table, `events`. Two helper tables, `log_files` and `path_roots`,
+hold no events (see Storage). Each `events` row stores: `time` (UTC, milliseconds),
 `kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider),
 `branch`, a JSON `payload` (token counts, URL, author, text excerpt), and a
 `dedup_key`. The key is unique and may be `NULL`, never an empty string. The store
@@ -175,6 +177,8 @@ Retention: keep all data in version 1.
 - The migrations add an index on `events(kind, time)`.
 - Table `log_files` (`path` primary key, `offset`) holds the read progress of the log
   reader. It is not an event, so it is not append-only.
+- Table `path_roots` (`path` primary key, `root`) holds the main repository root of each
+  session path that git could resolve. It is a fact, not a rule. It is not append-only.
 
 ## 7. AI usage tracking
 
@@ -201,13 +205,17 @@ Retention: keep all data in version 1.
 - **Log reader**: at start and every 2 seconds, the daemon finds `*.jsonl` files under
   `~/.claude/projects`, including subfolders (subagent logs). It reads each file from its
   saved byte offset and only processes complete lines. It saves the offset after it
-  stores the events. If a file is shorter than its offset, the reader starts again at 0.
+  stores the events and the path roots. If a file is shorter than its offset, the reader starts again at 0.
   Each assistant entry with `message.id` and `message.usage` gives one `session.message`
   event: `time` from `timestamp`, `itemId` from `sessionId`, `path` from `cwd`, `branch`
   from `gitBranch`. The reader skips all other entries and all lines it cannot parse.
-- **Project mapping**: the session working directory is matched to project paths.
-  The longest matching prefix wins. Git worktrees resolve to the main repository
-  through git and map to the same project automatically.
+- **Project mapping**: when the daemon first sees a session path in a run, it asks git
+  for the main repository root and saves it in `path_roots`. If git fails, it keeps the
+  saved root. When reading, a project path matches if it is a whole-folder prefix of the
+  session path or of its saved root. The longest match wins. So a worktree maps to its
+  main repository, also after its folder is deleted. Reads do not run git. A worktree
+  outside the repository that was deleted before the daemon saw it is "Unassigned" until
+  the user assigns it.
 - **Ticket mapping**: a regex on the branch name, per message, so a branch switch
   inside a session is counted right. The client holds the default regex. A project
   can override it.
