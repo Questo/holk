@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HolkEvent } from "@holk/shared";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { openStore } from "./store.js";
+import { MIGRATIONS, openStore } from "./store.js";
 
 const dir = mkdtempSync(join(tmpdir(), "holk-store-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -44,7 +44,7 @@ describe("openStore pragmas", () => {
 });
 
 describe("migration 1", () => {
-  it("creates events and sets user_version 1", () => {
+  it("creates events", () => {
     const path = newPath();
     openStore(path).close();
     const db = raw(path);
@@ -65,7 +65,93 @@ describe("migration 1", () => {
     ]);
     expect(cols.find((c) => c.name === "dedup_key")?.notnull).toEqual(0);
     db.close();
-    expect(pragma(path, "user_version")).toEqual(1);
+  });
+});
+
+describe("migration 2", () => {
+  const names = (path: string, type: string) => {
+    const db = raw(path);
+    const rows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = ?")
+      .all(type) as { name: string }[];
+    db.close();
+    return rows.map((r) => r.name);
+  };
+  const cols = (path: string, table: string) => {
+    const db = raw(path);
+    const rows = db.prepare(`PRAGMA table_info(${table})`).all() as {
+      name: string;
+      type: string;
+      notnull: number;
+      pk: number;
+    }[];
+    db.close();
+    return rows;
+  };
+
+  it("creates an index on events(kind, time)", () => {
+    const path = newPath();
+    openStore(path).close();
+    const db = raw(path);
+    const row = db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND sql IS NOT NULL",
+      )
+      .all() as { sql: string }[];
+    db.close();
+    expect(row.map((r) => r.sql).join()).toMatch(/\(\s*kind\s*,\s*time\s*\)/);
+  });
+
+  it("creates log_files and path_roots and sets user_version 2", () => {
+    const path = newPath();
+    openStore(path).close();
+    expect(names(path, "table")).toEqual(
+      expect.arrayContaining(["log_files", "path_roots"]),
+    );
+    expect(cols(path, "log_files")).toEqual([
+      expect.objectContaining({ name: "path", pk: 1 }),
+      expect.objectContaining({ name: "offset", type: "INTEGER", notnull: 1 }),
+    ]);
+    expect(cols(path, "path_roots")).toEqual([
+      expect.objectContaining({ name: "path", pk: 1 }),
+      expect.objectContaining({ name: "root", type: "TEXT", notnull: 1 }),
+    ]);
+    expect(pragma(path, "user_version")).toEqual(2);
+  });
+
+  it("migrates a version 1 database, keeps events and writes a backup", () => {
+    const path = newPath();
+    const v1 = openStore(path, MIGRATIONS.slice(0, 1));
+    v1.append(ev("k1"));
+    v1.close();
+    const store = openStore(path);
+    expect(store.count()).toEqual(1);
+    store.close();
+    expect(pragma(path, "user_version")).toEqual(2);
+    expect(pragma(`${path}.bak`, "user_version")).toEqual(1);
+  });
+});
+
+describe("offsets and roots", () => {
+  it("returns 0 for an unknown offset and replaces a saved one", () => {
+    const store = openStore(newPath());
+    expect(store.getOffset("/a.jsonl")).toEqual(0);
+    store.setOffset("/a.jsonl", 10);
+    expect(store.getOffset("/a.jsonl")).toEqual(10);
+    store.setOffset("/a.jsonl", 25);
+    expect(store.getOffset("/a.jsonl")).toEqual(25);
+    expect(store.getOffset("/b.jsonl")).toEqual(0);
+    store.close();
+  });
+
+  it("returns null for an unknown root and replaces a saved one", () => {
+    const store = openStore(newPath());
+    expect(store.getRoot("/a")).toBeNull();
+    store.setRoot("/a", "/repo");
+    expect(store.getRoot("/a")).toEqual("/repo");
+    store.setRoot("/a", "/other");
+    expect(store.getRoot("/a")).toEqual("/other");
+    store.close();
   });
 });
 
@@ -83,6 +169,31 @@ describe("migration safety", () => {
       .all();
     db.close();
     expect(tables).toEqual([]);
+  });
+
+  it("makes no backup for a new file, however many steps run", () => {
+    const path = newPath();
+    openStore(path, [good, "CREATE TABLE c (x)"]).close();
+    expect(existsSync(`${path}.bak`)).toEqual(false);
+  });
+
+  it("keeps version 1 and the v1 schema when the last statement of migration 2 fails", () => {
+    const path = newPath();
+    const failing = [
+      MIGRATIONS[0] as string,
+      `${MIGRATIONS[1]}; INSERT INTO missing VALUES (1)`,
+    ];
+    expect(() => openStore(path, failing).close()).toThrow(/no such table/);
+    expect(pragma(path, "user_version")).toEqual(1);
+    const db = raw(path);
+    const names = (
+      db.prepare("SELECT name FROM sqlite_master").all() as { name: string }[]
+    ).map((r) => r.name);
+    db.close();
+    expect(names).toContain("events");
+    expect(names).not.toContain("events_kind_time");
+    expect(names).not.toContain("log_files");
+    expect(names).not.toContain("path_roots");
   });
 
   it("backs up an existing file before a missing step", () => {

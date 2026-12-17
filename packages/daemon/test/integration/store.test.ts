@@ -124,13 +124,13 @@ it("two processes open the same fresh file at once: both succeed, one table, no 
   ]);
   const s = openStore(path);
   expect(s.count()).toEqual(2);
-  expect(s.pragma("user_version")).toEqual(1);
+  expect(s.pragma("user_version")).toEqual(2);
   s.close();
   expect(existsSync(`${path}.bak`)).toEqual(false);
 }, 20000);
 
 it("new file gets no .bak; fresh open at current version gets none", () => {
-  const path = join(dir, "f.db");
+  const path = join(dir, "fresh.db");
   openStore(path).close();
   expect(existsSync(`${path}.bak`)).toEqual(false);
   openStore(path).close();
