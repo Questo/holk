@@ -5,11 +5,15 @@ import type { HolkEvent } from "@holk/shared";
 export type Store = {
   append(event: HolkEvent): void;
   count(where?: string): number;
+  getOffset(path: string): number;
+  setOffset(path: string, offset: number): void;
+  getRoot(path: string): string | null;
+  setRoot(path: string, root: string): void;
   pragma(name: string): unknown;
   close(): void;
 };
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `CREATE TABLE events (
     id INTEGER PRIMARY KEY,
     time INTEGER NOT NULL,
@@ -21,6 +25,9 @@ const MIGRATIONS = [
     payload TEXT NOT NULL CHECK (json_valid(payload)),
     dedup_key TEXT UNIQUE CHECK (dedup_key <> '')
   )`,
+  `CREATE INDEX events_kind_time ON events (kind, time);
+  CREATE TABLE log_files (path TEXT PRIMARY KEY, offset INTEGER NOT NULL);
+  CREATE TABLE path_roots (path TEXT PRIMARY KEY, root TEXT NOT NULL)`,
 ];
 
 export function openStore(
@@ -59,36 +66,43 @@ export function openStore(
     }
     db.exec("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
 
-    // Each step takes the write lock and re-reads user_version inside it, so a
-    // concurrent process never runs the same step twice or overwrites the backup.
-    let backedUp = false;
-    for (;;) {
-      // Not allowed inside a transaction. shortcut: events written between this
-      // and the lock stay in the WAL, so .bak is an older but consistent snapshot.
-      if (!backedUp) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const v = get("user_version") as number;
-        if (v >= migrations.length) {
-          db.exec("COMMIT");
-          break;
-        }
-        // v = 0 holds nothing to save, even if the file already exists.
-        if (v > 0 && !backedUp) {
+    // One lock for all pending steps: a concurrent process sees the file either
+    // at its old version or fully migrated, never half-built, so it never backs
+    // up a half-built file or runs a step twice.
+    db.exec("BEGIN IMMEDIATE");
+    let step = "";
+    try {
+      let v = get("user_version") as number;
+      // v = 0 holds nothing to save, even if the file already exists.
+      if (v > 0 && v < migrations.length) {
+        // A checkpoint is not allowed inside a transaction, and the copy needs the WAL
+        // flushed. shortcut: events written after the re-lock stay in the WAL, so .bak
+        // is an older but consistent snapshot.
+        db.exec("COMMIT");
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        db.exec("BEGIN IMMEDIATE");
+        v = get("user_version") as number;
+        if (v > 0 && v < migrations.length)
           copyFileSync(dbPath, `${dbPath}.bak`);
-          backedUp = true;
-        }
+      }
+      for (; v < migrations.length; v++) {
+        // A failing step undoes only itself; earlier steps stay committed.
+        step = `s${v}`;
+        db.exec(`SAVEPOINT ${step}`);
         db.exec(migrations[v] as string);
         db.exec(`PRAGMA user_version = ${v + 1}`);
-        db.exec("COMMIT");
-      } catch (e) {
-        try {
-          db.exec("ROLLBACK");
-        } catch {
-          // keep the original error
-        }
-        throw e;
+        db.exec(`RELEASE ${step}`);
+        step = "";
       }
+      db.exec("COMMIT");
+    } catch (e) {
+      try {
+        if (step) db.exec(`ROLLBACK TO ${step}`);
+        db.exec("COMMIT");
+      } catch {
+        // keep the original error
+      }
+      throw e;
     }
   } catch (e) {
     db.close();
@@ -120,6 +134,28 @@ export function openStore(
     count(where) {
       const sql = `SELECT COUNT(*) AS n FROM events${where ? ` WHERE ${where}` : ""}`;
       return (db.prepare(sql).get() as { n: number }).n;
+    },
+    getOffset(path) {
+      const row = db
+        .prepare("SELECT offset FROM log_files WHERE path = ?")
+        .get(path) as { offset: number } | undefined;
+      return row?.offset ?? 0;
+    },
+    setOffset(path, offset) {
+      db.prepare(
+        "INSERT INTO log_files (path, offset) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET offset = excluded.offset",
+      ).run(path, offset);
+    },
+    getRoot(path) {
+      const row = db
+        .prepare("SELECT root FROM path_roots WHERE path = ?")
+        .get(path) as { root: string } | undefined;
+      return row?.root ?? null;
+    },
+    setRoot(path, root) {
+      db.prepare(
+        "INSERT INTO path_roots (path, root) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET root = excluded.root",
+      ).run(path, root);
     },
     pragma: get,
     close: () => db.close(),
