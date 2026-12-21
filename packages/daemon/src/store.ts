@@ -2,6 +2,11 @@ import { copyFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { HolkEvent } from "@holk/shared";
 
+export type SessionFact = {
+  lastHook: { kind: string; time: number } | null;
+  lastTime: number;
+};
+
 export type Store = {
   append(event: HolkEvent): void;
   count(where?: string): number;
@@ -9,6 +14,10 @@ export type Store = {
   setOffset(path: string, offset: number): void;
   getRoot(path: string): string | null;
   setRoot(path: string, root: string): void;
+  messages(fromMs: number, toMs: number): HolkEvent[];
+  messageBefore(fromMs: number, ids: string[]): HolkEvent[];
+  sessionFacts(ids: string[]): Map<string, SessionFact>;
+  sessionsInRange(fromMs: number, toMs: number): string[];
   pragma(name: string): unknown;
   close(): void;
 };
@@ -28,7 +37,31 @@ export const MIGRATIONS = [
   `CREATE INDEX events_kind_time ON events (kind, time);
   CREATE TABLE log_files (path TEXT PRIMARY KEY, offset INTEGER NOT NULL);
   CREATE TABLE path_roots (path TEXT PRIMARY KEY, root TEXT NOT NULL)`,
+  "CREATE INDEX events_kind_item_time ON events (kind, item_id, time)",
 ];
+
+const HOOKS = [
+  "session.started",
+  "session.stopped",
+  "session.prompt",
+  "session.idle",
+  "session.waiting",
+];
+const SESSION_KINDS = [...HOOKS, "session.message"];
+const marks = (a: unknown[]) => a.map(() => "?").join(",");
+const SELECT =
+  "SELECT time, kind, item_id, path, repo, branch, dedup_key, payload FROM events";
+const toEvent = (r: Record<string, unknown>) =>
+  ({
+    time: r.time,
+    kind: r.kind,
+    itemId: r.item_id,
+    path: r.path,
+    repo: r.repo,
+    branch: r.branch,
+    dedupKey: r.dedup_key,
+    payload: JSON.parse(r.payload as string),
+  }) as HolkEvent;
 
 export function openStore(
   dbPath: string,
@@ -157,6 +190,62 @@ export function openStore(
         "INSERT INTO path_roots (path, root) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET root = excluded.root",
       ).run(path, root);
     },
+    messages: (from, to) =>
+      db
+        .prepare(
+          `${SELECT} WHERE kind = 'session.message' AND time >= ? AND time < ? ORDER BY time, id`,
+        )
+        .all(from, to)
+        .map(toEvent),
+    messageBefore(from, ids) {
+      if (!ids.length) return [];
+      const q = db.prepare(
+        `${SELECT} WHERE kind = 'session.message' AND item_id = ? AND time < ?
+         ORDER BY time DESC, id DESC LIMIT 1`,
+      );
+      return ids.flatMap((id) => q.all(id, from).map(toEvent));
+    },
+    sessionFacts(ids) {
+      const facts = new Map<string, SessionFact>();
+      // One query per kind: a single-kind LIMIT 1 uses the (kind, item_id, time) index
+      // without a sort. The newest row overall is the newest of the per-kind rows.
+      const q = db.prepare(
+        `SELECT id, time FROM events WHERE kind = ? AND item_id = ?
+         ORDER BY time DESC, id DESC LIMIT 1`,
+      );
+      type Row = { id: number; time: number };
+      const newer = (a: Row | undefined, b: Row | undefined) =>
+        !a || (b && (b.time > a.time || (b.time === a.time && b.id > a.id)))
+          ? b
+          : a;
+      for (const id of ids) {
+        let last: (Row & { kind?: string }) | undefined;
+        let hook: (Row & { kind?: string }) | undefined;
+        for (const kind of SESSION_KINDS) {
+          const r = q.get(kind, id) as Row | undefined;
+          const tagged = r && { ...r, kind };
+          last = newer(last, tagged);
+          if (HOOKS.includes(kind)) hook = newer(hook, tagged);
+        }
+        if (!last) continue;
+        facts.set(id, {
+          lastHook: hook
+            ? { kind: hook.kind as string, time: hook.time }
+            : null,
+          lastTime: last.time,
+        });
+      }
+      return facts;
+    },
+    sessionsInRange: (from, to) =>
+      (
+        db
+          .prepare(
+            `SELECT DISTINCT item_id FROM events
+             WHERE kind IN (${marks(SESSION_KINDS)}) AND time >= ? AND time < ?`,
+          )
+          .all(...SESSION_KINDS, from, to) as { item_id: string }[]
+      ).map((r) => r.item_id),
     pragma: get,
     close: () => db.close(),
   };

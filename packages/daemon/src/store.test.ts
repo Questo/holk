@@ -102,7 +102,7 @@ describe("migration 2", () => {
     expect(row.map((r) => r.sql).join()).toMatch(/\(\s*kind\s*,\s*time\s*\)/);
   });
 
-  it("creates log_files and path_roots and sets user_version 2", () => {
+  it("creates log_files and path_roots ", () => {
     const path = newPath();
     openStore(path).close();
     expect(names(path, "table")).toEqual(
@@ -116,7 +116,6 @@ describe("migration 2", () => {
       expect.objectContaining({ name: "path", pk: 1 }),
       expect.objectContaining({ name: "root", type: "TEXT", notnull: 1 }),
     ]);
-    expect(pragma(path, "user_version")).toEqual(2);
   });
 
   it("migrates a version 1 database, keeps events and writes a backup", () => {
@@ -127,8 +126,36 @@ describe("migration 2", () => {
     const store = openStore(path);
     expect(store.count()).toEqual(1);
     store.close();
-    expect(pragma(path, "user_version")).toEqual(2);
+    expect(pragma(path, "user_version")).toEqual(3);
     expect(pragma(`${path}.bak`, "user_version")).toEqual(1);
+  });
+});
+
+describe("migration 3", () => {
+  it("creates an index on (kind, item_id, time) and sets user_version 3", () => {
+    const path = newPath();
+    openStore(path).close();
+    const db = raw(path);
+    const rows = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index'")
+      .all() as { sql: string | null }[];
+    db.close();
+    expect(rows.map((r) => r.sql).join()).toMatch(
+      /\(\s*kind\s*,\s*item_id\s*,\s*time\s*\)/,
+    );
+    expect(pragma(path, "user_version")).toEqual(3);
+  });
+
+  it("migrates a version 2 database, keeps events and writes a backup", () => {
+    const path = newPath();
+    const v2 = openStore(path, MIGRATIONS.slice(0, 2));
+    v2.append(ev("k1"));
+    v2.close();
+    const store = openStore(path);
+    expect(store.count()).toEqual(1);
+    store.close();
+    expect(pragma(path, "user_version")).toEqual(3);
+    expect(pragma(`${path}.bak`, "user_version")).toEqual(2);
   });
 });
 
@@ -356,6 +383,120 @@ describe("append", () => {
     expect(store.count()).toEqual(2);
     expect(store.count("dedup_key = ''")).toEqual(0);
     expect(store.count("dedup_key IS NULL")).toEqual(2);
+    store.close();
+  });
+});
+
+describe("read queries", () => {
+  const e = (
+    kind: HolkEvent["kind"],
+    itemId: string,
+    time: number,
+    payload: object = {},
+  ) => ({ ...ev(null, time), kind, itemId, payload }) as HolkEvent;
+  const msg = (itemId: string, time: number, input = 1) =>
+    e("session.message", itemId, time, {
+      model: "m",
+      input,
+      output: 0,
+      cacheWrite: 0,
+      cacheRead: 0,
+    });
+
+  it("messages: [from, to), only messages, ordered by time then id, parsed", () => {
+    const store = openStore(newPath());
+    store.append(msg("a", 9));
+    store.append(msg("a", 20, 3));
+    store.append(msg("b", 10, 1));
+    store.append(msg("b", 10, 2));
+    store.append(msg("a", 15));
+    store.append(e("session.idle", "a", 12));
+    store.append(msg("a", 30));
+    const r = store.messages(10, 30);
+    expect(
+      r.map((x) => [x.time, (x.payload as { input: number }).input]),
+    ).toEqual([
+      [10, 1],
+      [10, 2],
+      [15, 1],
+      [20, 3],
+    ]);
+    expect(r[0]?.kind).toEqual("session.message");
+    expect(r[0]?.itemId).toEqual("b");
+    store.close();
+  });
+
+  it("messageBefore: last message per session with time < from", () => {
+    const store = openStore(newPath());
+    store.append(msg("a", 1));
+    store.append(msg("a", 5, 7));
+    store.append(msg("a", 10));
+    store.append(msg("b", 10));
+    store.append(msg("c", 3, 4));
+    store.append(msg("c", 3, 5));
+    store.append(e("session.idle", "b", 2));
+    store.append(msg("d", 2));
+    const r = store.messageBefore(10, ["a", "b", "c", "x"]);
+    expect(
+      r
+        .map((x) => [x.itemId, x.time, (x.payload as { input: number }).input])
+        .sort(),
+    ).toEqual([
+      ["a", 5, 7],
+      ["c", 3, 5],
+    ]);
+    store.close();
+  });
+
+  it("sessionFacts: latest hook and latest time, higher id wins ties", () => {
+    const store = openStore(newPath());
+    store.append(e("session.started", "a", 1));
+    store.append(e("session.prompt", "a", 5));
+    store.append(e("session.idle", "a", 5));
+    store.append(msg("a", 9));
+    store.append(msg("b", 4));
+    store.append(e("session.stopped", "c", 2));
+    store.append(e("session.waiting", "c", 2));
+    store.append(e("pr.vote", "a", 99, {}));
+    store.append(e("pr.vote", "p", 7, {}));
+    store.append(e("session.idle", "z", 3));
+    const f = store.sessionFacts(["a", "b", "c", "p"]);
+    expect([...f.keys()].sort()).toEqual(["a", "b", "c"]);
+    expect(f.get("a")).toEqual({
+      lastHook: { kind: "session.idle", time: 5 },
+      lastTime: 9,
+    });
+    expect(f.get("b")).toEqual({ lastHook: null, lastTime: 4 });
+    expect(f.get("c")).toEqual({
+      lastHook: { kind: "session.waiting", time: 2 },
+      lastTime: 2,
+    });
+    store.close();
+  });
+
+  it("messageBefore: no IDs gives an empty result", () => {
+    const store = openStore(newPath());
+    store.append(msg("a", 1));
+    expect(store.messageBefore(10, [])).toEqual([]);
+    store.close();
+  });
+
+  it("sessionFacts: no IDs gives an empty map", () => {
+    const store = openStore(newPath());
+    store.append(e("session.idle", "a", 1));
+    expect(store.sessionFacts([]).size).toEqual(0);
+    store.close();
+  });
+
+  it("sessionsInRange: session kinds only, from included, to excluded", () => {
+    const store = openStore(newPath());
+    store.append(msg("a", 9));
+    store.append(e("session.idle", "b", 10));
+    store.append(msg("c", 19));
+    store.append(msg("c", 15));
+    store.append(msg("d", 20));
+    store.append(e("pr.vote", "pr1", 12, {}));
+    expect(store.sessionsInRange(10, 20).sort()).toEqual(["b", "c"]);
     store.close();
   });
 });

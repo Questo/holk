@@ -174,7 +174,7 @@ Retention: keep all data in version 1.
   only go forward. The daemon runs missing steps at start, each in one transaction.
   Before it migrates, it copies `holk.db` to `holk.db.bak`.
 - If the database is newer than the daemon, the daemon stops with an error.
-- The migrations add an index on `events(kind, time)`.
+- The migrations add indexes on `events(kind, time)` and `events(kind, item_id, time)`.
 - Table `log_files` (`path` primary key, `offset`) holds the read progress of the log
   reader. It is not an event, so it is not append-only.
 - Table `path_roots` (`path` primary key, `root`) holds the main repository root of each
