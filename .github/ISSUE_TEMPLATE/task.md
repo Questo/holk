@@ -13,6 +13,11 @@ labels: ["needs-review"]
 <One of: shared, daemon, providers, os, hook, web, apps/holk.
 If you need more than one, split the issue.>
 
+## Size
+
+Estimated changed lines: <n> (source + tests. Split the issue if above 400.)
+Risk paths: <none | paths from `.github/risk-paths.txt` (tier:high)>
+
 ## Read first
 
 - `docs/SPEC.md` sections: <numbers>
