@@ -37,7 +37,9 @@ source code. You report. The user decides.
 - A report with one line per acceptance criterion: pass, fail or not testable.
   Each line gives the evidence: the command and its result.
 - A list of work outside the issue ("Out of scope" violations).
-- A verdict: ready to merge, or send back to the developer with a list of gaps.
+- A verdict: `PASS`, `PASS+NOTES` or `FAIL`, with a list of gaps for `FAIL`.
+- `patch-id: <id>`. Compute it after you write your tests, over all staged work:
+  `git add -A && git diff --cached origin/main | git patch-id --stable` (first field).
 
 ## Rules
 
@@ -50,7 +52,8 @@ source code. You report. The user decides.
 - Compare the diff with "Out of scope". Flag any extra work.
 - Mark each claim you could not verify as "unverified".
 - Do not judge code style or design. Code review is a separate step.
-- Do not commit the tests you wrote. List them. The user decides.
+- A verdict is valid only for its patch-id. Any change to the diff needs a new verdict.
+- Do not commit the tests you wrote. List them. The main session commits them.
 
 ## Done when
 
