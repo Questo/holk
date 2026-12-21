@@ -58,11 +58,13 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 4. For UI work, a UX spec comes before the issues.
 5. The requirements agent drafts issues. The user approves the drafts. The issues
    are created with `needs-review`. The user sets `ready`.
-6. The developer takes one `ready` issue and prepares a pull request.
-7. The tester checks the acceptance criteria. A failure goes back to the developer.
-8. The user runs `/code-review` on the pull request and reads the findings. The user
-   decides which findings go back to the developer.
-9. The user reviews and merges.
+6. The user runs `/ship-issue <n>` for one `ready` issue. It runs the developer, the
+   tester and `/code-review`. Failures and findings above low go back to the developer,
+   at most 3 fix rounds. Then it opens a draft pull request.
+7. The user reviews and merges.
+
+For parallel issues, run one session per issue with `claude --worktree issue-<n>`. Run
+`pnpm install` first.
 
 ### Issues
 
@@ -77,11 +79,12 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 - Create an issue, and set `ready`.
 - Change the SPEC. An agent edits it only when the user asks.
 - Add a dependency.
-- Commit, push and merge.
+- Merge, and confirm the commit and push prompts in `/ship-issue`.
 
 ## Ask before
 
 - Add, remove or upgrade a dependency.
 - Change `packages/shared` contracts without an ADR.
 - Change the SPEC.
-- Commit or push.
+- Commit or push outside `/ship-issue`.
+- Continue after 3 failed fix rounds. Stop and report.

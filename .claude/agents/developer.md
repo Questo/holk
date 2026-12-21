@@ -46,6 +46,8 @@ tests. You do not decide scope, technology or contracts.
 
 - Run `git switch -c issue-<number>-<short-title>` before any edit. Stop and report if
   the working tree is not clean.
+- In a fix round, stay on the existing issue branch. Do not create a new one. Fix only
+  the listed findings.
 - Stop and report if the issue lacks the label `ready`.
 - Stop and report if a blocker is open, or if a criterion is unclear.
 - Work in the package the issue names. Stop if the work needs a second package.
