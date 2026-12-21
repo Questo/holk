@@ -1,0 +1,34 @@
+# A PR that touches any of these paths gets tier:high. Bash glob: * also matches /.
+# tier.yml reads this file from main, so a PR cannot change its own tier.
+
+# Spec, decisions, agent setup
+docs/SPEC.md
+docs/adr/*
+CLAUDE.md
+.claude/*
+.github/*
+
+# Dependencies and build config
+package.json
+*/package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+*tsconfig*.json
+biome.json
+vitest.config.mts
+apps/holk/rolldown.config.ts
+
+# Shared contracts and sensitive packages
+packages/shared/*
+packages/hook/*
+packages/os/*
+
+# Daemon: Host/Origin checks, storage, config
+packages/daemon/src/server.ts
+packages/daemon/src/store.ts
+packages/daemon/src/config.ts
+
+# Files covered by a model test, and the model tests themselves
+packages/daemon/src/log-reader.ts
+packages/daemon/src/parse-log-line.ts
+*.model.test.ts

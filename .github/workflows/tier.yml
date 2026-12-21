@@ -1,0 +1,45 @@
+name: Tier
+
+# pull_request_target runs with the workflow and risk list from main.
+# Never check out or run PR code in this workflow.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/risk-paths.txt
+          sparse-checkout-cone-mode: false
+      - name: Set tier label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ADDED: ${{ github.event.pull_request.additions }}
+          DELETED: ${{ github.event.pull_request.deletions }}
+        run: |
+          set -euo pipefail
+          mapfile -t globs < <(grep -v -e '^#' -e '^[[:space:]]*$' .github/risk-paths.txt)
+          # Old names count too, so a rename out of a risk path stays high.
+          mapfile -t files < <(gh api "repos/$GH_REPO/pulls/$PR/files" --paginate \
+            -q '.[] | .filename, (.previous_filename // empty)')
+          tier=low
+          if (( ADDED + DELETED > 400 )); then tier=high; fi
+          for f in "${files[@]}"; do
+            for g in "${globs[@]}"; do
+              # shellcheck disable=SC2053 # unquoted: glob match
+              if [[ $f == $g ]]; then tier=high; echo "high: $f matches $g"; fi
+            done
+          done
+          echo "tier: $tier (lines: $((ADDED + DELETED)))"
+          other=$([[ $tier == low ]] && echo high || echo low)
+          gh pr edit "$PR" --add-label "tier:$tier"
+          gh pr edit "$PR" --remove-label "tier:$other" || true

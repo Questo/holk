@@ -66,6 +66,11 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 For parallel issues, run one session per issue with `claude --worktree issue-<n>`. Run
 `pnpm install` first.
 
+### Model tests
+
+- A `*.model.test.ts` file names the files it covers and the commit it was synced to.
+- If you change a covered file, run the model test again and update the synced commit.
+
 ### Issues
 
 - Template: `.github/ISSUE_TEMPLATE/task.md`.
