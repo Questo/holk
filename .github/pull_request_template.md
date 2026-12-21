@@ -13,11 +13,15 @@ Closes #<issue>
 - [ ] <Copy each criterion from the issue.>
 - [ ] Tests cover the criteria above.
 
-## Verify
+## Evidence
 
-- [ ] `pnpm build`
-- [ ] `pnpm test`
-- [ ] `pnpm lint`
+<Show proof, not claims. CI runs build, test and lint again.>
+
+- Commands and output: <`pnpm build`, `pnpm test`, `pnpm lint`, with the last lines of output.>
+- Criteria: <For each criterion: the test that was red before the change and green after.>
+- Tester verdict: <PASS, PASS+NOTES or FAIL.>
+- `/code-review`: <Each finding and what was done about it, or "no findings".>
+- Manual checks still open: <Or "none".>
 
 ## Checklist
 
