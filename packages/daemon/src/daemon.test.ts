@@ -63,6 +63,22 @@ vi.mock("./log-reader.js", async (orig) => {
     },
   };
 });
+const rootSpy = vi.hoisted(() => ({
+  paths: [] as string[],
+  gate: null as Promise<void> | null,
+  finished: 0,
+}));
+vi.mock("./projects.js", async (orig) => {
+  const m = await orig<typeof import("./projects.js")>();
+  return {
+    ...m,
+    createRootSaver: () => async (path: string) => {
+      rootSpy.paths.push(path);
+      await rootSpy.gate;
+      rootSpy.finished++;
+    },
+  };
+});
 const { startDaemon } = await import("./daemon.js");
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
 
@@ -71,6 +87,9 @@ afterEach(async () => {
   spy.closeThrows = false;
   scanSpy.fail = false;
   scanSpy.gate = null;
+  rootSpy.gate = null;
+  rootSpy.paths = [];
+  rootSpy.finished = 0;
   while (running.length) await running.pop()?.close();
 });
 
@@ -337,5 +356,52 @@ describe("log reader wiring", () => {
       200,
     );
     release();
+  });
+});
+
+describe("POST /api/hook wiring", () => {
+  const post = (port: number) =>
+    fetch(`http://127.0.0.1:${port}/api/hook`, {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "session.started",
+        sessionId: "s1",
+        cwd: "/w/a",
+      }),
+    });
+
+  it("stores the event and calls saveRoot with the cwd", async () => {
+    const { opts, port, dbPath } = await setup({});
+    const d = await startDaemon(opts);
+    running.push(d);
+    expect((await post(port)).status).toBe(204);
+    await until(() => rootSpy.paths.length === 1);
+    expect(rootSpy.paths).toEqual(["/w/a"]);
+    await d.close();
+    const db = new DatabaseSync(dbPath);
+    const rows = db.prepare("SELECT kind, item_id, path FROM events").all();
+    db.close();
+    expect(rows).toEqual([
+      { kind: "session.started", item_id: "s1", path: "/w/a" },
+    ]);
+  });
+
+  it("answers 204 while saveRoot is slow, and close waits for it", async () => {
+    const { opts, port } = await setup({});
+    let release = () => {};
+    rootSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const d = await startDaemon(opts);
+    expect((await post(port)).status).toBe(204);
+    await until(() => rootSpy.paths.length === 1);
+    spy.closed = 0;
+    const closing = d.close();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spy.closed).toBe(0);
+    release();
+    await closing;
+    expect(rootSpy.finished).toBe(1);
+    expect(spy.closed).toBe(1);
   });
 });

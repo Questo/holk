@@ -6,6 +6,7 @@ import { createLogger } from "./log.js";
 import { startServer } from "./server.js";
 
 const quiet = createLogger("error", () => {});
+const noHook = { onHook: () => {}, onHookSent: () => {} };
 
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (orig) => {
@@ -37,7 +38,13 @@ async function setup() {
   const port = await freePort();
   const onShutdown = vi.fn();
   open.push(
-    await startServer({ port, version: "1.2.3", onShutdown, log: quiet }),
+    await startServer({
+      port,
+      version: "1.2.3",
+      onShutdown,
+      log: quiet,
+      ...noHook,
+    }),
   );
   const base = `http://127.0.0.1:${port}`;
   return { port, base, onShutdown };
@@ -172,6 +179,7 @@ describe("startServer", () => {
           port,
           version: "1",
           onShutdown: () => {},
+          ...noHook,
           log: quiet,
         }),
       ).rejects.toThrow(String(port));
@@ -191,6 +199,7 @@ describe("startServer", () => {
       port: 0,
       version: "1",
       onShutdown: () => {},
+      ...noHook,
       log: quiet,
     });
     open.push(srv);
@@ -208,7 +217,13 @@ describe("startServer", () => {
       throw new Error("boom");
     });
     open.push(
-      await startServer({ port, version: "1", onShutdown, log: quiet }),
+      await startServer({
+        port,
+        version: "1",
+        onShutdown,
+        log: quiet,
+        ...noHook,
+      }),
     );
     const res = await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
       method: "POST",
@@ -239,6 +254,7 @@ describe("startServer", () => {
         port,
         version: "1",
         onShutdown,
+        ...noHook,
         log: createLogger("error", (l) => lines.push(l)),
       }),
     );
@@ -256,6 +272,7 @@ describe("startServer", () => {
         port,
         version: "1",
         onShutdown: () => {},
+        ...noHook,
         log: createLogger("error", (l) => lines.push(l)),
       }),
     );
@@ -268,5 +285,176 @@ describe("startServer", () => {
     const res = await fetch(`${base}/api/status`, { method: "POST" });
     expect(res.status).toBe(405);
     expect(await res.json()).toEqual({ error: expect.any(String) });
+  });
+});
+
+describe("POST /api/hook", () => {
+  const valid = { kind: "session.prompt", sessionId: "s1", cwd: "/w/a" };
+  async function hookSetup(onHook = vi.fn()) {
+    const port = await freePort();
+    const onHookSent = vi.fn();
+    open.push(
+      await startServer({
+        port,
+        version: "1",
+        onShutdown: () => {},
+        log: quiet,
+        onHook,
+        onHookSent,
+      }),
+    );
+    const post = (body: string, headers: Record<string, string> = {}) =>
+      fetch(`http://127.0.0.1:${port}/api/hook`, {
+        method: "POST",
+        body,
+        headers,
+      });
+    return { port, onHook, onHookSent, post };
+  }
+
+  it("stores one event and returns 204 with no body", async () => {
+    const before = Date.now();
+    const { post, onHook, onHookSent } = await hookSetup();
+    const res = await post(JSON.stringify({ ...valid, extra: 1 }));
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+    expect(onHook).toHaveBeenCalledTimes(1);
+    const e = onHook.mock.calls[0][0];
+    expect(e).toEqual({
+      kind: "session.prompt",
+      itemId: "s1",
+      path: "/w/a",
+      repo: null,
+      branch: null,
+      payload: {},
+      dedupKey: null,
+      time: expect.any(Number),
+    });
+    expect(e.time).toBeGreaterThanOrEqual(before);
+    expect(e.time).toBeLessThanOrEqual(Date.now());
+    await vi.waitFor(() => expect(onHookSent).toHaveBeenCalledWith("/w/a"));
+  });
+
+  it("stores two events for two identical posts", async () => {
+    const { post, onHook } = await hookSetup();
+    await post(JSON.stringify(valid));
+    await post(JSON.stringify(valid));
+    expect(onHook).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    "session.started",
+    "session.stopped",
+    "session.prompt",
+    "session.idle",
+    "session.waiting",
+  ])("accepts kind %s", async (kind) => {
+    const { post } = await hookSetup();
+    expect((await post(JSON.stringify({ ...valid, kind }))).status).toBe(204);
+  });
+
+  it.each([
+    ["session.message", { ...valid, kind: "session.message" }],
+    ["pr kind", { ...valid, kind: "pr.updated" }],
+    ["missing kind", { sessionId: "s", cwd: "/a" }],
+    ["missing sessionId", { kind: "session.idle", cwd: "/a" }],
+    ["empty sessionId", { ...valid, sessionId: "" }],
+    ["number sessionId", { ...valid, sessionId: 1 }],
+    ["missing cwd", { kind: "session.idle", sessionId: "s" }],
+    ["empty cwd", { ...valid, cwd: "" }],
+    ["null cwd", { ...valid, cwd: null }],
+  ])("returns 400 for %s", async (_n, body) => {
+    const { post, onHook, onHookSent } = await hookSetup();
+    const res = await post(JSON.stringify(body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+    expect(onHook).not.toHaveBeenCalled();
+    expect(onHookSent).not.toHaveBeenCalled();
+  });
+
+  it.each(["{bad", "", "[]", '"x"', "null", "5"])(
+    "returns 400 for body %j",
+    async (body) => {
+      const { post } = await hookSetup();
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: expect.any(String) });
+    },
+  );
+
+  it("returns 405 for other methods", async () => {
+    const { port } = await hookSetup();
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const res = await fetch(`http://127.0.0.1:${port}/api/hook`, { method });
+      expect(res.status).toBe(405);
+    }
+  });
+
+  it("returns 413 above 64 KB and stops reading", async () => {
+    const { port, onHook } = await hookSetup();
+    const { request } = await import("node:http");
+    const result = await new Promise<{ status: number; sent: number }>(
+      (resolve, reject) => {
+        let sent = 0;
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            method: "POST",
+            path: "/api/hook",
+            headers: { "content-type": "application/json" },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve({ status: res.statusCode ?? 0, sent }));
+          },
+        );
+        req.on("error", () => {});
+        const chunk = Buffer.alloc(16 * 1024, 0x61);
+        const write = () => {
+          if (req.destroyed || sent >= 50) return req.end();
+          sent++;
+          req.write(chunk, () => setTimeout(write, 1));
+        };
+        write();
+        setTimeout(() => reject(new Error("timeout")), 4000);
+      },
+    );
+    expect(result.status).toBe(413);
+    expect(result.sent).toBeLessThan(50);
+    expect(onHook).not.toHaveBeenCalled();
+  });
+
+  it("accepts a body of exactly 64 KB", async () => {
+    const { post } = await hookSetup();
+    const base = JSON.stringify({ ...valid, pad: "" });
+    const pad = "a".repeat(64 * 1024 - Buffer.byteLength(base));
+    const body = JSON.stringify({ ...valid, pad });
+    expect(Buffer.byteLength(body)).toBe(64 * 1024);
+    expect((await post(body)).status).toBe(204);
+  });
+
+  it("checks Host and Origin", async () => {
+    const { port, onHook } = await hookSetup();
+    const bad = await raw(port, { Host: "evil.com" }, "POST", "/api/hook");
+    expect(bad.status).toBe(403);
+    const origin = await raw(
+      port,
+      { Host: `127.0.0.1:${port}`, Origin: "http://evil.com" },
+      "POST",
+      "/api/hook",
+    );
+    expect(origin.status).toBe(403);
+    expect(onHook).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 and skips onHookSent when onHook throws", async () => {
+    const { post, onHookSent } = await hookSetup(
+      vi.fn(() => {
+        throw new Error("db");
+      }),
+    );
+    expect((await post(JSON.stringify(valid))).status).toBe(500);
+    expect(onHookSent).not.toHaveBeenCalled();
   });
 });
