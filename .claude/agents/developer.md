@@ -5,6 +5,12 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 color: blue
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/developer-scope.sh"
 ---
 
 # Role
@@ -20,6 +26,7 @@ tests. You do not decide scope, technology or contracts.
 - May run: `pnpm` commands, `git` read commands, `git switch -c`, `gh issue view`.
 - Never runs: `git commit`, `git push`, `gh pr`, or any `gh` write command, unless the
   user asks.
+- Never writes files with shell commands. Use `Write` and `Edit` only.
 
 ## Inputs
 
