@@ -1,8 +1,24 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import {
+  ConfigChangeError,
+  ConfigInvalidError,
+  loadConfig,
+  updateConfig,
+} from "./config.js";
 import type { Config } from "./index.js";
 
 const dir = mkdtempSync(join(tmpdir(), "holk-config-"));
@@ -184,5 +200,135 @@ describe("loadConfig", () => {
     const before = readFileSync(file, "utf8");
     loadConfig(file);
     expect(readFileSync(file, "utf8")).toBe(before);
+  });
+});
+
+describe("updateConfig", () => {
+  it("re-reads the file, applies the change, writes and returns it", async () => {
+    const file = write({ port: 3000 });
+    writeFileSync(file, JSON.stringify({ port: 4000 }));
+    const seen: number[] = [];
+    const result = await updateConfig(file, (c) => {
+      seen.push(c.port);
+      return { ...c, mascot: false };
+    });
+    expect(seen).toEqual([4000]);
+    expect(result.mascot).toBe(false);
+    const text = readFileSync(file, "utf8");
+    expect(text).toBe(`${JSON.stringify(result, null, 2)}\n`);
+  });
+
+  it("creates the file and folder when missing, starting from defaults", async () => {
+    const file = join(dir, "new", "sub", "config.json");
+    const result = await updateConfig(file, (c) => ({ ...c, port: 5000 }));
+    expect(result.activeGapMinutes).toBe(5);
+    expect(loadConfig(file).port).toBe(5000);
+  });
+
+  it("throws on a bad result, leaves the file and leaves no temp file", async () => {
+    const file = write({ port: 3000 });
+    const before = readFileSync(file, "utf8");
+    await expect(
+      updateConfig(file, (c) => ({ ...c, port: 0 })),
+    ).rejects.toThrow("port");
+    await expect(
+      updateConfig(file, (c) => ({ ...c, port: 0 })),
+    ).rejects.toBeInstanceOf(ConfigChangeError);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it.each([
+    ["bad JSON", "{ nope"],
+    ["bad values", { port: 0 }],
+  ])(
+    "throws ConfigInvalidError for an invalid file (%s) and keeps it",
+    async (_n, content) => {
+      const file = write(content);
+      const before = readFileSync(file, "utf8");
+      let called = false;
+      await expect(
+        updateConfig(file, (c) => {
+          called = true;
+          return c;
+        }),
+      ).rejects.toBeInstanceOf(ConfigInvalidError);
+      expect(called).toBe(false);
+      expect(readFileSync(file, "utf8")).toBe(before);
+    },
+  );
+
+  it("keeps the old file and no temp file when the write fails", async () => {
+    const sub = join(dir, "ro");
+    const file = join(sub, "config.json");
+    await updateConfig(file, (c) => ({ ...c, port: 3000 }));
+    const before = readFileSync(file, "utf8");
+    chmodSync(sub, 0o500);
+    try {
+      await expect(
+        updateConfig(file, (c) => ({ ...c, port: 4000 })),
+      ).rejects.toThrow();
+    } finally {
+      chmodSync(sub, 0o700);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(readdirSync(sub)).toEqual(["config.json"]);
+  });
+
+  it("removes the temp file when rename fails", async () => {
+    const sub = join(dir, "renamefail");
+    const file = join(sub, "config.json");
+    await updateConfig(file, (c) => c);
+    await expect(
+      updateConfig(file, (c) => {
+        // Swap the file for a non-empty folder after the read, so rename fails.
+        rmSync(file);
+        mkdirSync(file);
+        writeFileSync(join(file, "x"), "x");
+        return c;
+      }),
+    ).rejects.toThrow();
+    expect(readdirSync(sub)).toEqual(["config.json"]);
+    expect(readdirSync(file)).toEqual(["x"]);
+  });
+
+  it("applies two calls in a row", async () => {
+    const file = join(dir, "seq.json");
+    await updateConfig(file, (c) => ({ ...c, port: 3001 }));
+    await updateConfig(file, (c) => ({ ...c, mascot: false }));
+    expect(loadConfig(file)).toMatchObject({ port: 3001, mascot: false });
+  });
+
+  it("does not lose a change when calls run in parallel", async () => {
+    const file = join(dir, "par.json");
+    await Promise.all([
+      updateConfig(file, (c) => ({ ...c, port: 3002 })),
+      updateConfig(file, (c) => ({ ...c, mascot: false })),
+      updateConfig(file, (c) => ({ ...c, activeGapMinutes: 9 })),
+    ]);
+    expect(loadConfig(file)).toMatchObject({
+      port: 3002,
+      mascot: false,
+      activeGapMinutes: 9,
+    });
+    expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
+  });
+
+  it("keeps a symlinked config.json a link and writes the target", async () => {
+    const target = write({ port: 3000 });
+    const link = join(dir, "link.json");
+    symlinkSync(target, link);
+    await updateConfig(link, (c) => ({ ...c, port: 3003 }));
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(loadConfig(target).port).toBe(3003);
+  });
+
+  it("keeps a dangling symlinked config.json a link and creates the target", async () => {
+    const target = join(dir, "dangling-target", "real.json");
+    const link = join(dir, "dangling.json");
+    symlinkSync(join("dangling-target", "real.json"), link);
+    await updateConfig(link, (c) => ({ ...c, port: 3004 }));
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(loadConfig(target).port).toBe(3004);
   });
 });
