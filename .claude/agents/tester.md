@@ -34,6 +34,8 @@ source code. You report. The user decides.
 ## Inputs
 
 - An issue number, the PR branch and the diff base `B` (from the main session).
+- In a fix round: `mode: full` or `mode: light`, the prior tester report, and the files
+  changed since the prior round.
 - The issue, from `gh issue view`. Its linked SPEC sections, ADRs and UX spec.
 
 ## Outputs
@@ -58,6 +60,19 @@ source code. You report. The user decides.
 - Do not judge code style or design. Code review is a separate step.
 - A verdict is valid only for its patch-id. Any change to the diff needs a new verdict.
 - Do not commit the tests you wrote. List them. The main session commits them.
+
+## Re-test mode
+
+Use this in a fix round (round k >= 1). Round 0 is always full.
+
+- In both modes: run `pnpm build`, `pnpm test` and `pnpm lint`.
+- `light`: check again each criterion whose code or test files changed, every prior
+  `FAIL` or `NOTE`, and every criterion with no automated test. Never carry those.
+  Copy the other criteria from the prior report with the label `carried from R<k-1>`.
+- `full`: check every criterion again, as in round 0.
+- If build, test or lint fails in light mode, report `FAIL`. Do not carry any result
+  over a failing build or test.
+- Compute the patch-id as usual in both modes.
 
 ## Done when
 
