@@ -1,0 +1,97 @@
+import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import type { Config } from "./config.js";
+import type { Store } from "./store.js";
+
+// Inherited GIT_DIR and friends override -C.
+function gitEnv() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+}
+
+export function mainRepoRoot(path: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (!isAbsolute(path)) return resolve(null);
+    try {
+      execFile(
+        "git",
+        ["-C", path, "worktree", "list", "--porcelain"],
+        { timeout: 5000, env: gitEnv() },
+        (err, stdout) => {
+          // The first entry is the main repository.
+          // shortcut: no -z (needs git 2.36), so a path with a newline fails to parse.
+          const first = err ? "" : stdout.split("\n")[0];
+          resolve(first.startsWith("worktree ") ? first.slice(9) : null);
+        },
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function createRootSaver(
+  store: Pick<Store, "setRoot">,
+  lookup: typeof mainRepoRoot = mainRepoRoot,
+): (path: string) => Promise<void> {
+  const seen = new Map<string, Promise<void>>();
+  return (raw) => {
+    const path = norm(raw);
+    if (!isAbsolute(path)) return Promise.resolve();
+    let p = seen.get(path);
+    if (!p) {
+      p = lookup(path)
+        .then((root) => {
+          if (root) store.setRoot(path, root);
+        })
+        .catch(() => {
+          seen.delete(path);
+        });
+      seen.set(path, p);
+    }
+    return p;
+  };
+}
+
+const norm = (p: string) => p.replace(/\/+$/, "");
+const covers = (rule: string, p: string) =>
+  p === rule || p.startsWith(`${rule}/`);
+
+export function createProjectMapper(
+  config: Pick<Config, "projects">,
+  rootOf: (cwd: string) => string | null,
+): (cwd: string) => { projectId: string; clientId: string } | null {
+  const rules: { rule: string; projectId: string; clientId: string }[] = [];
+  for (const pr of config.projects) {
+    for (const { path } of pr.paths ?? []) {
+      if (!isAbsolute(path)) continue;
+      let real = path;
+      try {
+        real = realpathSync(path);
+      } catch {}
+      for (const r of new Set([norm(path), norm(real)]))
+        rules.push({ rule: r, projectId: pr.id, clientId: pr.clientId });
+    }
+  }
+  return (cwd) => {
+    const targets = [cwd, rootOf(norm(cwd))]
+      .filter((t) => t !== null)
+      .map(norm);
+    let best: { len: number; projectId: string; clientId: string } | null =
+      null;
+    for (const r of rules) {
+      if (
+        targets.some((t) => covers(r.rule, t)) &&
+        (!best || r.rule.length > best.len)
+      )
+        best = {
+          len: r.rule.length,
+          projectId: r.projectId,
+          clientId: r.clientId,
+        };
+    }
+    return best && { projectId: best.projectId, clientId: best.clientId };
+  };
+}
