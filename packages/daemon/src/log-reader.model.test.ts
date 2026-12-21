@@ -1,5 +1,5 @@
 // Covers: packages/daemon/src/log-reader.ts (scanLogs), with parse-log-line.ts and store.ts.
-// Synced to the working tree on branch issue-31-run-log-reader, based on main ba3e5c7 (issue #31, round 4: yield every 1000 lines, shouldStop after the read; polls 2..3 hit the post-read check; a truncation scan may stop right after the read).
+// Synced to the working tree on branch issue-51-chunked-log-read, based on main 9e96f9d (issue #51: chunked read with a random chunk size per run, so lines and multi-byte characters span chunk boundaries; shouldStop is checked before each chunk and after each line).
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,8 +67,10 @@ async function run(seed: number): Promise<string | null> {
       log,
       async () => {},
       () => stopAfter > 0 && ++polls >= stopAfter,
+      chunk,
     );
   const written = new Set<string>();
+  const chunk = 1 + Math.floor(next() * 300); // small, so most lines span chunks
   try {
     for (let i = 0; i < STEPS; i++) {
       const r = next();
@@ -104,7 +106,7 @@ async function run(seed: number): Promise<string | null> {
         pending = null;
         steps.push(`truncate(${k})`);
       } else if (r < 0.78) {
-        stopAfter = 1 + Math.floor(next() * 3);
+        stopAfter = 1 + Math.floor(next() * 12);
         polls = 0;
         steps.push(`stop@${stopAfter}`);
         await scan();
