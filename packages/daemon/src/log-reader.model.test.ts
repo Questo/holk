@@ -1,5 +1,5 @@
 // Covers: packages/daemon/src/log-reader.ts (scanLogs), with parse-log-line.ts and store.ts.
-// Synced to commit: e730fd0 (main at the start of issue #30).
+// Synced to the working tree on branch issue-31-run-log-reader, based on main ba3e5c7 (issue #31, round 4: yield every 1000 lines, shouldStop after the read; polls 2..3 hit the post-read check; a truncation scan may stop right after the read).
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,7 +58,16 @@ async function run(seed: number): Promise<string | null> {
     setOffset: guard((p: string, o: number) => store.setOffset(p, o)),
   };
   const log = { error() {}, warn() {}, info() {}, debug() {} };
-  const scan = () => scanLogs(dir, crashing, log, async () => {});
+  let stopAfter = 0; // shouldStop turns true at its n-th call; 0 = never
+  let polls = 0;
+  const scan = () =>
+    scanLogs(
+      dir,
+      crashing,
+      log,
+      async () => {},
+      () => stopAfter > 0 && ++polls >= stopAfter,
+    );
   const written = new Set<string>();
   try {
     for (let i = 0; i < STEPS; i++) {
@@ -94,7 +103,13 @@ async function run(seed: number): Promise<string | null> {
         lines.length = k;
         pending = null;
         steps.push(`truncate(${k})`);
-      } else if (r < 0.85) {
+      } else if (r < 0.78) {
+        stopAfter = 1 + Math.floor(next() * 3);
+        polls = 0;
+        steps.push(`stop@${stopAfter}`);
+        await scan();
+        stopAfter = 0;
+      } else if (r < 0.88) {
         crashAt = 1 + Math.floor(next() * 3);
         writes = 0;
         steps.push(`crash@${crashAt}`);

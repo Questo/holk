@@ -1,4 +1,10 @@
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -36,12 +42,35 @@ vi.mock("./store.js", async (orig) => {
     },
   };
 });
+const scanSpy = vi.hoisted(() => ({
+  calls: 0,
+  fail: false,
+  gate: null as Promise<void> | null,
+  finished: 0,
+  stopArg: undefined as (() => boolean) | undefined,
+}));
+vi.mock("./log-reader.js", async (orig) => {
+  const m = await orig<typeof import("./log-reader.js")>();
+  return {
+    ...m,
+    scanLogs: async (...a: Parameters<typeof m.scanLogs>) => {
+      scanSpy.calls++;
+      scanSpy.stopArg = a[4];
+      if (scanSpy.fail) throw new Error("scan boom");
+      await scanSpy.gate;
+      await m.scanLogs(...a);
+      scanSpy.finished++;
+    },
+  };
+});
 const { startDaemon } = await import("./daemon.js");
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
 
 const running: Daemon[] = [];
 afterEach(async () => {
   spy.closeThrows = false;
+  scanSpy.fail = false;
+  scanSpy.gate = null;
   while (running.length) await running.pop()?.close();
 });
 
@@ -70,6 +99,7 @@ async function setup(config: object | string, port?: number) {
     dbPath,
     version: "9.9.9",
     logWrite: (l: string) => lines.push(l),
+    logsDir: mkdtempSync(join(tmpdir(), "holk-emptylogs-")),
   };
   return { opts, dbPath, port: p, lines };
 }
@@ -105,6 +135,19 @@ describe("startDaemon", () => {
     await expect(startDaemon(opts)).rejects.toThrow(/already in use/);
     await new Promise((r) => blocker.close(r));
     expect(spy.closed).toBe(1);
+  });
+
+  it("starts no scan when the server fails to start", async () => {
+    const blocker = createServer();
+    await new Promise<void>((r) => blocker.listen(0, "127.0.0.1", r));
+    const busy = (blocker.address() as AddressInfo).port;
+    const { opts } = await setup({}, busy);
+    scanSpy.calls = 0;
+    await expect(startDaemon({ ...opts, scanIntervalMs: 1 })).rejects.toThrow(
+      /already in use/,
+    );
+    await new Promise((r) => blocker.close(r));
+    expect(scanSpy.calls).toBe(0);
   });
 
   it("rejects on a database that is too new", async () => {
@@ -147,5 +190,152 @@ describe("startDaemon", () => {
     expect(
       lines.some((l) => l.startsWith("error") && l.includes("close failed")),
     ).toBe(true);
+  });
+});
+
+const logLine = (id: string) =>
+  `${JSON.stringify({
+    type: "assistant",
+    timestamp: "2026-01-02T03:04:05.000Z",
+    sessionId: "s1",
+    cwd: "/w/app",
+    gitBranch: "main",
+    message: { id, model: "m", usage: { input_tokens: 1 } },
+  })}\n`;
+const eventCount = (dbPath: string) => {
+  const db = new DatabaseSync(dbPath);
+  try {
+    return (
+      db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }
+    ).n;
+  } finally {
+    db.close();
+  }
+};
+const until = async (f: () => boolean) => {
+  for (let i = 0; i < 200 && !f(); i++)
+    await new Promise((r) => setTimeout(r, 10));
+  expect(f()).toBe(true);
+};
+const logsSetup = async () => {
+  const s = await setup({});
+  const logsDir = mkdtempSync(join(tmpdir(), "holk-logs-"));
+  writeFileSync(join(logsDir, "a.jsonl"), logLine("a"));
+  return { ...s, logsDir, opts: { ...s.opts, logsDir, scanIntervalMs: 20 } };
+};
+
+describe("log reader wiring", () => {
+  it("scans at start and picks up a line written later", async () => {
+    const { opts, dbPath, logsDir } = await logsSetup();
+    running.push(await startDaemon(opts));
+    await until(() => eventCount(dbPath) === 1);
+    appendFileSync(join(logsDir, "a.jsonl"), logLine("b"));
+    await until(() => eventCount(dbPath) === 2);
+  });
+
+  it("defaults logsDir to <home>/.claude/projects", async () => {
+    const { opts, dbPath } = await setup({});
+    const home = mkdtempSync(join(tmpdir(), "holk-home-"));
+    mkdirSync(join(home, ".claude", "projects"), { recursive: true });
+    writeFileSync(join(home, ".claude", "projects", "a.jsonl"), logLine("a"));
+    vi.stubEnv("HOME", home);
+    try {
+      running.push(
+        await startDaemon({ ...opts, logsDir: undefined, scanIntervalMs: 20 }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await until(() => eventCount(dbPath) === 1);
+  });
+
+  it("tells a running scan to stop when close starts", async () => {
+    const { opts } = await logsSetup();
+    scanSpy.calls = 0;
+    let release = () => {};
+    scanSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const d = await startDaemon(opts);
+    await until(() => scanSpy.calls === 1);
+    expect(scanSpy.stopArg?.()).toBe(false);
+    const closing = d.close();
+    expect(scanSpy.stopArg?.()).toBe(true);
+    release();
+    await closing;
+  });
+
+  it("logs a failing scan at error and keeps the timer running", async () => {
+    const { opts, lines } = await logsSetup();
+    scanSpy.fail = true;
+    scanSpy.calls = 0;
+    running.push(await startDaemon(opts));
+    await until(() => scanSpy.calls >= 3);
+    expect(
+      lines.some((l) => l.startsWith("error") && l.includes("scan boom")),
+    ).toBe(true);
+  });
+
+  it("close waits for a running scan and no scan runs after it", async () => {
+    const { opts } = await logsSetup();
+    let release = () => {};
+    scanSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    scanSpy.calls = 0;
+    scanSpy.finished = 0;
+    const d = await startDaemon(opts);
+    await until(() => scanSpy.calls === 1);
+    spy.closed = 0;
+    const closing = d.close();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spy.closed).toBe(0);
+    release();
+    await closing;
+    expect(scanSpy.finished).toBe(1);
+    expect(spy.closed).toBe(1);
+    const calls = scanSpy.calls;
+    await new Promise((r) => setTimeout(r, 80));
+    expect(scanSpy.calls).toBe(calls);
+  });
+
+  it("POST /api/shutdown waits for a running scan before it closes the store", async () => {
+    const { opts, port } = await logsSetup();
+    let release = () => {};
+    scanSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    scanSpy.calls = 0;
+    scanSpy.finished = 0;
+    const d = await startDaemon(opts);
+    await until(() => scanSpy.calls === 1);
+    spy.closed = 0;
+    const res = await fetch(`http://127.0.0.1:${port}/api/shutdown`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spy.closed).toBe(0);
+    release();
+    await d.stopped;
+    expect(scanSpy.finished).toBe(1);
+    expect(spy.closed).toBe(1);
+    const calls = scanSpy.calls;
+    await new Promise((r) => setTimeout(r, 80));
+    expect(scanSpy.calls).toBe(calls);
+  });
+
+  it("does not wait for the first scan before it serves", async () => {
+    const { opts, port } = await logsSetup();
+    let release = () => {};
+    scanSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const d = await startDaemon(opts);
+    running.push(d);
+    expect((await fetch(`http://127.0.0.1:${port}/api/status`)).status).toBe(
+      200,
+    );
+    release();
   });
 });
