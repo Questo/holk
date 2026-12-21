@@ -21,6 +21,12 @@ case "$rel" in
     exit 2
     ;;
 esac
+case "$rel" in
+  */test/integration/*)
+    echo "developer agent does not write integration tests. The tester owns test/integration/. Blocked: $f" >&2
+    exit 2
+    ;;
+esac
 pkg=$(echo "$rel" | cut -d/ -f1-2)
 other=$(git -C "$root" status --porcelain --untracked-files=all |
   awk '{print $NF}' | grep -E '^(packages|apps)/[^/]+/' | cut -d/ -f1-2 | sort -u | grep -vxF "$pkg")
