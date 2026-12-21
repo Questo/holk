@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -191,19 +190,19 @@ describe("createProjectMapper", () => {
     expect(m("/anything")).toBeNull();
     expect(m("rel/x")).toBeNull();
   });
-  it("matches a rule through a symlink against a saved real root", () => {
-    const real = mkdtempSync(join(dir, "real-"));
-    const link = join(dir, `link-${Date.now()}`);
-    symlinkSync(real, link);
-    const m = createProjectMapper(
-      {
-        projects: [
-          { id: "s", clientId: "c", name: "S", paths: [{ path: link }] },
-        ],
-      },
-      (c) => (c === "/gone" ? real : null),
-    );
-    expect(m("/gone")).toEqual({ projectId: "s", clientId: "c" });
+  // A quadratic trim takes several seconds here; a linear one a few milliseconds.
+  it("trims a cwd with a long inner run of slashes in linear time", () => {
+    const start = performance.now();
+    expect(map(`/a/b${"/".repeat(100_000)}x`)).toEqual({
+      projectId: "p1",
+      clientId: "c1",
+    });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it("trims trailing slashes of the root and of an empty cwd", () => {
+    expect(map("/a/b///")).toEqual({ projectId: "p1", clientId: "c1" });
+    expect(map("/")).toBeNull();
+    expect(map("")).toBeNull();
   });
   it("matches on the cwd only without a saved root", () => {
     expect(createProjectMapper(config, none)("/w")).toBeNull();

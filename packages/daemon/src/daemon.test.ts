@@ -132,6 +132,39 @@ describe("startDaemon", () => {
     expect(await res.json()).toEqual({ name: "holk", version: "9.9.9" });
   });
 
+  it("serves usage from its store and config", async () => {
+    const { opts, dbPath, port } = await setup({
+      clients: [{ id: "c1", name: "C1" }],
+      projects: [
+        { id: "p1", clientId: "c1", name: "P1", paths: [{ path: "/w/a" }] },
+      ],
+    });
+    const { openStore } = await import("./store.js");
+    const seed = openStore(dbPath);
+    seed.append({
+      kind: "session.message",
+      time: Date.now() - 1000,
+      itemId: "s1",
+      path: "/w/a",
+      repo: null,
+      branch: null,
+      dedupKey: "k1",
+      payload: {
+        model: "m",
+        input: 1,
+        output: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+      },
+    });
+    seed.close();
+    running.push(await startDaemon(opts));
+    const res = await fetch(`http://127.0.0.1:${port}/api/usage`);
+    expect(await res.json()).toMatchObject({
+      rows: [{ clientId: "c1", projectId: "p1" }],
+    });
+  });
+
   it("routes a server error to logWrite", async () => {
     const { opts, lines } = await setup({});
     running.push(await startDaemon(opts));
