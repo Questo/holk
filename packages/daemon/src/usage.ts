@@ -28,7 +28,16 @@ export type Totals = {
   activeMs: number;
 };
 export type UsageRow = Key & Totals;
-type Mapper = ReturnType<typeof createProjectMapper>;
+export type Mapper = ReturnType<typeof createProjectMapper>;
+
+// Each mapper call runs a store query; memoize per path for one request.
+export function memoMapper(mapper: Mapper): Mapper {
+  const memo = new Map<string, ReturnType<Mapper>>();
+  return (p) => {
+    if (!memo.has(p)) memo.set(p, mapper(p));
+    return memo.get(p) ?? null;
+  };
+}
 
 export function groupKey(
   config: Config,
@@ -70,6 +79,39 @@ const isMsg = (e: HolkEvent): e is MessageEvent => e.kind === "session.message";
 const cmp = (a: string | null | undefined, b: string | null | undefined) =>
   a === b ? 0 : a == null ? 1 : b == null ? -1 : a < b ? -1 : 1;
 
+/**
+ * The messages in `[from, to)`, and per key those messages with the active intervals
+ * clipped to the range. A key can have intervals and no message.
+ */
+export function rollup(
+  store: Store,
+  config: Config,
+  from: number,
+  to: number,
+  keyOf: (e: MessageEvent) => string,
+) {
+  const gapMs = config.activeGapMinutes * 60_000;
+  // Read past `to` so an interval that crosses it is found, and back from `from` for the same reason.
+  const wide = store.messages(from, to + gapMs).filter(isMsg);
+  const ids = [...new Set(wide.map((e) => e.itemId))];
+  const all = [...store.messageBefore(from, ids).filter(isMsg), ...wide];
+  const intervals = clipIntervals(activeIntervals(all, gapMs, keyOf), from, to);
+
+  const groups = new Map<
+    string,
+    { msgs: MessageEvent[]; ivs: Interval<string>[] }
+  >();
+  const group = (k: string) => {
+    const g = groups.get(k) ?? { msgs: [], ivs: [] };
+    groups.set(k, g);
+    return g;
+  };
+  const messages = wide.filter((e) => e.time < to);
+  for (const e of messages) group(keyOf(e)).msgs.push(e);
+  for (const i of intervals) group(i.key).ivs.push(i);
+  return { messages, groups };
+}
+
 export function usageRows(o: {
   store: Store;
   config: Config;
@@ -79,42 +121,16 @@ export function usageRows(o: {
   groupBy: GroupBy;
 }): { rows: UsageRow[] } {
   const { store, config, from, to, groupBy } = o;
-  // Each mapper call runs a store query; memoize per path for this call only.
-  const memo = new Map<string, ReturnType<Mapper>>();
-  const mapper: Mapper = (p) => {
-    if (!memo.has(p)) memo.set(p, o.mapper(p));
-    return memo.get(p) ?? null;
-  };
-  const gapMs = config.activeGapMinutes * 60_000;
-  const key = (e: MessageEvent) => groupKey(config, mapper, groupBy, e);
-  // Read past `to` so an interval that crosses it is found, and back from `from` for the same reason.
-  const wide = store.messages(from, to + gapMs).filter(isMsg);
-  const ids = [...new Set(wide.map((e) => e.itemId))];
-  const all = [...store.messageBefore(from, ids).filter(isMsg), ...wide];
-  const intervals = clipIntervals(
-    activeIntervals(all, gapMs, (e) => JSON.stringify(key(e))),
-    from,
-    to,
+  const mapper = memoMapper(o.mapper);
+  const { groups } = rollup(store, config, from, to, (e) =>
+    JSON.stringify(groupKey(config, mapper, groupBy, e)),
   );
-
-  const groups = new Map<
-    string,
-    { key: Key; msgs: MessageEvent[]; ivs: Interval<string>[] }
-  >();
-  const group = (k: string, kv: Key) => {
-    const g = groups.get(k) ?? { key: kv, msgs: [], ivs: [] };
-    groups.set(k, g);
-    return g;
-  };
-  for (const e of wide) {
-    if (e.time >= to) continue;
-    const k = key(e);
-    group(JSON.stringify(k), k).msgs.push(e);
-  }
-  for (const i of intervals) group(i.key, JSON.parse(i.key)).ivs.push(i);
-
-  const rows = [...groups.values()].map(
-    (g) => ({ ...g.key, ...groupTotals(config, g.msgs, g.ivs) }) as UsageRow,
+  const rows = [...groups].map(
+    ([k, g]) =>
+      ({
+        ...(JSON.parse(k) as Key),
+        ...groupTotals(config, g.msgs, g.ivs),
+      }) as UsageRow,
   );
   return {
     rows: rows.sort(

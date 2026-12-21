@@ -488,6 +488,21 @@ describe("read queries", () => {
     store.close();
   });
 
+  it("hooks: hook kinds only, from included, to excluded, in time order", () => {
+    const store = openStore(newPath());
+    store.append(e("session.idle", "a", 9));
+    store.append(e("session.waiting", "a", 15));
+    store.append(e("session.prompt", "a", 10));
+    store.append(msg("a", 12));
+    store.append(e("pr.comment", "a", 13, {}));
+    store.append(e("session.stopped", "a", 20));
+    expect(store.hooks(10, 20).map((e) => [e.time, e.kind])).toEqual([
+      [10, "session.prompt"],
+      [15, "session.waiting"],
+    ]);
+    store.close();
+  });
+
   it("sessionsInRange: session kinds only, from included, to excluded", () => {
     const store = openStore(newPath());
     store.append(msg("a", 9));
