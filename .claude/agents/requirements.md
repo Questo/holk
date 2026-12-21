@@ -38,6 +38,18 @@ ADRs or the SPEC.
 - Run `gh issue list --state all` first. Do not create a duplicate.
 - Follow the issue template exactly. Keep its section names.
 - One package per issue. One issue, one pull request. Split larger work.
+- Estimate the changed lines for each draft: source and tests, added and deleted. Put the
+  number in "Size".
+- Split an issue with an estimate above 400 lines. Each part must be deliverable and testable
+  alone. State the order with "Depends on #x" in "Blocked by". `tier.yml` marks a pull request
+  above 400 lines `tier:high`, and large diffs cost much more to ship.
+- If an issue cannot go below 400 lines, say why in "Notes".
+- Keep work on a risk path (`.github/risk-paths.txt`) apart from other work, when each part
+  still makes sense alone. Fill "Risk paths" in each issue. A risk path means `tier:high`.
+- Do not split only to beat the limit. Each issue still meets the rules above: one package,
+  one pull request, checkable criteria, an edge case.
+- When asked to re-check open issues, apply these rules. Propose splits as drafts. Do not
+  edit the issues.
 - Write acceptance criteria that a tester can check. Each one is observable.
 - Add at least one criterion for the error or edge path: empty, unparsable or missing input,
   or a failing dependency. State the expected result.
