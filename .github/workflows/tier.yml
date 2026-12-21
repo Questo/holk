@@ -7,7 +7,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
-  contents: read
+  contents: write # auto-merge
   pull-requests: write
 
 jobs:
@@ -19,6 +19,7 @@ jobs:
           sparse-checkout: .github/risk-paths.txt
           sparse-checkout-cone-mode: false
       - name: Set tier label
+        id: tier
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -43,3 +44,40 @@ jobs:
           other=$([[ $tier == low ]] && echo high || echo low)
           gh pr edit "$PR" --add-label "tier:$tier"
           gh pr edit "$PR" --remove-label "tier:$other" || true
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+      - name: Auto-merge low tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TIER: ${{ steps.tier.outputs.tier }}
+          AUTO_MERGE: ${{ vars.AUTO_MERGE }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          OWNER: ${{ github.repository_owner }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          # Kill switch: gh variable set AUTO_MERGE --body off
+          why=""
+          [[ $AUTO_MERGE == on ]] || why="AUTO_MERGE is not on"
+          [[ $TIER == low ]] || why="tier is $TIER"
+          [[ $DRAFT == false ]] || why="draft"
+          [[ $AUTHOR == "$OWNER" && $HEAD_REPO == "$GH_REPO" ]] || why="not an owner PR from this repo"
+          if [[ -z $why ]]; then
+            # The verdict must come from the owner and match the current diff.
+            verdict=$(gh pr view "$PR" --json comments -q "[.comments[]
+              | select(.author.login == \"$OWNER\")
+              | .body | capture(\"holk-verdict: PASS patch-id (?<id>[0-9a-f]{40}) review: clean\").id]
+              | last // \"\"")
+            actual=$(gh pr diff "$PR" | git patch-id --stable | cut -d' ' -f1)
+            echo "verdict: ${verdict:-none}, diff: $actual"
+            [[ -n $verdict && $verdict == "$actual" ]] || why="no verdict for this diff"
+          fi
+          if [[ -z $why ]]; then
+            gh pr merge "$PR" --auto --merge
+          else
+            echo "no auto-merge: $why"
+            # A new push makes the old verdict stale.
+            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+          fi

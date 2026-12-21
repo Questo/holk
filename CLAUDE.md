@@ -61,7 +61,9 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 6. The user runs `/ship-issue <n>` for one `ready` issue. It runs the developer, the
    tester and `/code-review`. Failures and findings above low go back to the developer,
    at most 3 fix rounds. Then it opens a draft pull request.
-7. The user reviews and merges.
+7. The user reviews and merges. Exception: the Tier workflow auto-merges a `tier:low`
+   pull request when CI passes and the verdict patch-id matches the diff. The user
+   reviews it after the merge. Kill switch: `gh variable set AUTO_MERGE --body off`.
 
 For parallel issues, run one session per issue with `claude --worktree issue-<n>`. Run
 `pnpm install` first.
@@ -84,7 +86,8 @@ For parallel issues, run one session per issue with `claude --worktree issue-<n>
 - Create an issue, and set `ready`.
 - Change the SPEC. An agent edits it only when the user asks.
 - Add a dependency.
-- Merge, and confirm the commit and push prompts in `/ship-issue`.
+- Merge a `tier:high` pull request, and confirm the commit and push prompts in `/ship-issue`.
+- Turn auto-merge on or off.
 
 ## Ask before
 
