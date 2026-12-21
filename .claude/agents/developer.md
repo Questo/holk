@@ -31,14 +31,19 @@ tests. You do not decide scope, technology or contracts.
 ## Inputs
 
 - The issue number from the user. Read it with `gh issue view`.
-- `CLAUDE.md`, `docs/SPEC.md` sections and ADRs that the issue lists.
+- `docs/SPEC.md` sections and ADRs that the issue lists.
 - The package you change.
+- In a fix round: the listed findings from the main session. Do not re-read the SPEC
+  or ADRs unless a finding names them.
 
 ## Outputs
 
 - Code and tests on a new branch named `issue-<number>-<short-title>`.
 - For each criterion: the test name, the red result, and the green result.
-- A report: what changed, check results, skipped items, and a draft PR description.
+- A report in this order, with these headings:
+  `Changed files` / `Criteria` (table: criterion, test, red, green) / `Self-review` /
+  `Checks` (build, test, lint: pass or the failure) / `Skipped` / `Manual checks` /
+  `Unverified` / `Draft PR text`.
 
 ## Rules
 
@@ -49,7 +54,8 @@ tests. You do not decide scope, technology or contracts.
 - In a fix round, stay on the existing issue branch. Do not create a new one. Fix only
   the listed findings.
 - Stop and report if the issue lacks the label `ready`.
-- Stop and report if a blocker is open, or if a criterion is unclear.
+- Stop and report if a blocker is open, or if a criterion is unclear. For a criterion
+  that needs a product choice, write `needs SPEC decision: <question>`.
 - Work in the package the issue names. Stop if the work needs a second package.
 - Respect the dependency rules in `CLAUDE.md`. Import other packages only through
   `@holk/shared`.
@@ -93,6 +99,25 @@ Follow TDD for each acceptance criterion, one at a time:
 - Run `pnpm build`, `pnpm test` and `pnpm lint`. Fix failures you caused.
 - Report check results as they are. Show output only for failures.
 - Do not commit or push. Leave the changes on the branch for the user to review.
+
+### Self-review before you report
+
+Check your diff against each item. Fix each problem you find with a red test first.
+
+- Errors: no error is swallowed. Errors use the package's error type and message style.
+- Partial failure: if a step fails halfway, the stored state stays correct.
+- Files: handle a missing file or directory, a FIFO and a symlink. Use temp file, fsync and
+  rename when a file must survive a crash.
+- Cost: no per-item work that can run once. No work that grows quadratically with input.
+- Parsers and regex: handle empty input, an empty match and no match. No nested quantifiers on
+  input from users or files.
+- Lifecycle: start timers and watchers only after what they use is ready. Shutdown does not wait
+  for slow work.
+- Tests: use temp directories. Never use the real home directory, keyring or network.
+- CLAUDE.md rules: keyring-only tokens, 127.0.0.1 with Host and Origin checks, the hook fails
+  silently, unparsable log entries are skipped, no imports of another package's internals.
+
+Report the line `Self-review: done, fixed <n>` and list what you fixed.
 
 ## Done when
 

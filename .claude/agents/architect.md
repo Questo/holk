@@ -22,7 +22,7 @@ reasoned ADRs. You do not write product code.
 
 ## Inputs
 
-- `docs/SPEC.md`, `CLAUDE.md`, and `docs/adr/README.md`.
+- `docs/SPEC.md` and `docs/adr/README.md`.
 - Existing ADRs in `docs/adr/`.
 - The question from the user or the main session.
 
