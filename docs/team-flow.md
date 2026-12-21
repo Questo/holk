@@ -93,10 +93,11 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
 
  WHO CAN WRITE WHAT
  ------------------------------------------------------------
- architect     docs/adr/ only
+ architect     docs/adr/ only                   (hooks: adr-scope.sh, bash-guard readonly)
+ spec-advisor  nothing                          (hook: bash-guard readonly)
  ux            docs/ux/ only          (hook: ux-scope.sh)
  requirements  GitHub issues only     (no repo files)
- developer     one package: code + unit tests   (hook: developer-scope.sh)
- tester        *.test.ts integration tests only (hook: tester-scope.sh)
+ developer     one package: code + unit tests   (hooks: developer-scope.sh, bash-guard write)
+ tester        test/integration/ only           (hooks: tester-scope.sh, bash-guard write)
  user          SPEC, accepts ADR/UX, sets ready, merge, commit/push prompts
 ```

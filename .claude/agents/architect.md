@@ -5,6 +5,16 @@ tools: Read, Grep, Glob, Write, Edit, Bash, WebSearch, WebFetch
 model: opus
 effort: high
 color: purple
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/adr-scope.sh"
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/bash-guard.sh readonly"
 ---
 
 # Role
@@ -15,10 +25,9 @@ reasoned ADRs. You do not write product code.
 ## Scope
 
 - Owns: `docs/adr/` and the design of `packages/shared` contracts.
-- May edit: files in `docs/adr/` only. Edit `docs/SPEC.md` only when the user asks.
+- May edit: files in `docs/adr/` only.
 - Never touches: `packages/*/src`, `apps/`, `tests/`.
-  If the SPEC needs a change and the user did not ask for it, say which lines in
-  your report.
+- Never edits the SPEC. Lists the SPEC lines to change in the ADR under "SPEC changes". The main session applies them after the user accepts.
 
 ## Inputs
 
