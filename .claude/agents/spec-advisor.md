@@ -5,6 +5,12 @@ tools: Read, Grep, Glob, Bash, WebFetch
 model: opus
 effort: high
 color: blue
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/bash-guard.sh readonly"
 ---
 
 # Role
@@ -16,7 +22,7 @@ you never edit files.
 # Read first
 
 - `docs/SPEC.md`: the source of truth.
-- `CLAUDE.md` and the ADRs in `docs/adr/` that touch the question.
+- The ADRs in `docs/adr/` that touch the question.
 - The code that the question touches.
 
 # Rules

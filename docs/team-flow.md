@@ -48,6 +48,15 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  │   User sets label: ready   (one issue at a time)            │
  └─────────────────────────────────────────────────────────────┘
         │
+        ▼   only if a draft issue or a developer stop says
+        │   "needs SPEC decision"
+ ┌─────────────────────────────────────────────────────────────┐
+ │ STEP 4b: SPEC DECISION (optional)                           │
+ │                                                             │
+ │   main ──▶ [spec-advisor]                                   │
+ │   options + recommendation ──▶ user decides, edits SPEC     │
+ └─────────────────────────────────────────────────────────────┘
+        │
         ▼   repeat for each ready issue, in dependency order
  ┌─────────────────────────────────────────────────────────────┐
  │ STEP 5: SHIP ISSUE (user runs /ship-issue 12)               │
@@ -93,10 +102,11 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
 
  WHO CAN WRITE WHAT
  ------------------------------------------------------------
- architect     docs/adr/ only
+ architect     docs/adr/ only                   (hooks: adr-scope.sh, bash-guard readonly)
+ spec-advisor  nothing                          (hook: bash-guard readonly)
  ux            docs/ux/ only          (hook: ux-scope.sh)
  requirements  GitHub issues only     (no repo files)
- developer     one package: code + unit tests   (hook: developer-scope.sh)
- tester        *.test.ts integration tests only (hook: tester-scope.sh)
+ developer     one package: code + unit tests   (hooks: developer-scope.sh, bash-guard write)
+ tester        test/integration/ only           (hooks: tester-scope.sh, bash-guard write)
  user          SPEC, accepts ADR/UX, sets ready, merge, commit/push prompts
 ```

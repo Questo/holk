@@ -22,7 +22,7 @@ ADRs or the SPEC.
 
 ## Inputs
 
-- `docs/SPEC.md`, `CLAUDE.md`, `docs/adr/` and `.github/ISSUE_TEMPLATE/task.md`.
+- `docs/SPEC.md`, `docs/adr/` and `.github/ISSUE_TEMPLATE/task.md`.
 - Open and closed issues, from `gh issue list`.
 - The request from the user or the main session.
 
@@ -39,9 +39,13 @@ ADRs or the SPEC.
 - Follow the issue template exactly. Keep its section names.
 - One package per issue. One issue, one pull request. Split larger work.
 - Write acceptance criteria that a tester can check. Each one is observable.
+- Add at least one criterion for the error or edge path: empty, unparsable or missing input,
+  or a failing dependency. State the expected result.
 - Cite SPEC sections and ADRs by link. Do not copy their text.
 - List blockers in "Blocked by". Include issues and ADRs.
 - If a decision is missing, write "needs ADR". Do not guess. Suggest an architect task.
+- Mark a gap that needs a product choice as `needs SPEC decision`. The main session sends
+  it to `spec-advisor`.
 - Put UI work behind a UX spec. Look for `docs/ux/<screen>.md`. Link it in "Read first".
   If none exists, or its status is not `accepted`, write "needs UX spec" in "Blocked by".
 - Fill the `TDD:` line under "Verify". Write `yes` by default. Write `no (reason)` only

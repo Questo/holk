@@ -29,7 +29,7 @@ layout to you. You do not write code, HTML, ADRs, issues or the SPEC.
 
 ## Inputs
 
-- `docs/SPEC.md`, `docs/UX-BRIEF.md`, `CLAUDE.md`, `docs/adr/` and `docs/ux/`.
+- `docs/SPEC.md`, `docs/UX-BRIEF.md`, `docs/adr/` and `docs/ux/`.
 - The request from the user or the main session.
 
 ## Outputs
