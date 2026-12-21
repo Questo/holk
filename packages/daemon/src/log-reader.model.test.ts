@@ -1,5 +1,5 @@
 // Covers: packages/daemon/src/log-reader.ts (scanLogs), with parse-log-line.ts and store.ts.
-// Synced to the working tree on branch issue-51-chunked-log-read, based on main 9e96f9d (issue #51: chunked read with a random chunk size per run, so lines and multi-byte characters span chunk boundaries; shouldStop is checked before each chunk and after each line).
+// Synced to the working tree on branch issue-38-get-api-sessions, based on main ce23857 (issue #38: store.ts adds hooks()).
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
