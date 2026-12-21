@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Ctx, run } from "./cli.js";
 
 let dir: string;
@@ -48,14 +49,56 @@ async function waitUp() {
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "holk-cli-"));
+  vi.stubEnv("HOME", dir);
+  vi.stubEnv("USERPROFILE", dir);
   out = [];
   err = [];
   port = await freePort();
   writeConfig(JSON.stringify({ port }));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe("start", () => {
+  it("uses the temp folder as the home folder", () => {
+    expect(homedir()).toBe(dir);
+  });
+
+  it("scans logs under the temp home folder", async () => {
+    const logs = join(dir, ".claude", "projects", "p");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(
+      join(logs, "s.jsonl"),
+      `${JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-01-02T03:04:05.000Z",
+        sessionId: "s1",
+        cwd: dir,
+        message: { id: "m1", model: "m", usage: { input_tokens: 1 } },
+      })}\n`,
+    );
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    const count = () => {
+      const db = new DatabaseSync(join(dir, "data", "holk.db"));
+      try {
+        return (
+          db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }
+        ).n;
+      } finally {
+        db.close();
+      }
+    };
+    for (let i = 0; i < 200 && count() === 0; i++)
+      await new Promise((r) => setTimeout(r, 20));
+    expect(count()).toBe(1);
+    ac.abort();
+    expect(await p).toBe(0);
+  });
+
   it("runs until signalled, then exits 0", async () => {
     const ac = new AbortController();
     const p = run(["start"], ctx(ac.signal));
