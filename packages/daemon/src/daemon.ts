@@ -34,6 +34,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
   let inFlight: Promise<void> | undefined;
   let closing = false;
+  const lookups = new Set<Promise<void>>();
   const tick = () => {
     if (closing || inFlight) return;
     inFlight = scanLogs(logsDir, store, log, saveRoot, () => closing)
@@ -52,6 +53,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           clearInterval(timer);
           await server?.close();
           await inFlight;
+          await Promise.allSettled(lookups);
           store.close();
           log.info("stopped");
         } catch (e) {
@@ -66,6 +68,13 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       port: config.port,
       version: o.version,
       log,
+      onHook: (e) => store.append(e),
+      onHookSent: (cwd) => {
+        const p = saveRoot(cwd)
+          .catch(() => {})
+          .finally(() => lookups.delete(p));
+        lookups.add(p);
+      },
       onShutdown: () => void stop().catch(() => {}),
     });
   } catch (e) {
