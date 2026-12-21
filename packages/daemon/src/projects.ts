@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { Config } from "./config.js";
 import type { Store } from "./store.js";
@@ -55,7 +54,12 @@ export function createRootSaver(
   };
 }
 
-const norm = (p: string) => p.replace(/\/+$/, "");
+// Not a regex: /\/+$/ is quadratic on a long run of slashes that is not at the end.
+const norm = (p: string) => {
+  let end = p.length;
+  while (p[end - 1] === "/") end--;
+  return p.slice(0, end);
+};
 const covers = (rule: string, p: string) =>
   p === rule || p.startsWith(`${rule}/`);
 
@@ -67,12 +71,11 @@ export function createProjectMapper(
   for (const pr of config.projects) {
     for (const { path } of pr.paths ?? []) {
       if (!isAbsolute(path)) continue;
-      let real = path;
-      try {
-        real = realpathSync(path);
-      } catch {}
-      for (const r of new Set([norm(path), norm(real)]))
-        rules.push({ rule: r, projectId: pr.id, clientId: pr.clientId });
+      rules.push({
+        rule: norm(path),
+        projectId: pr.id,
+        clientId: pr.clientId,
+      });
     }
   }
   return (cwd) => {

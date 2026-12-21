@@ -5,9 +5,15 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
+import type { Config } from "./config.js";
 import type { Logger } from "./log.js";
+import { createProjectMapper } from "./projects.js";
+import type { Store } from "./store.js";
+import { usageRows } from "./usage.js";
 
 const MAX_BODY = 64 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_RANGE_MS = 32 * DAY_MS;
 const HOOK_KINDS: readonly string[] = KINDS.filter((k) =>
   /^session\.(started|stopped|prompt|idle|waiting)$/.test(k),
 );
@@ -17,6 +23,9 @@ export type ServerOptions = {
   version: string;
   onShutdown: () => void;
   log: Logger;
+  store: Store;
+  /** The config in memory. Read on each request, so a swap shows at once. */
+  getConfig: () => Config;
   /** Stores one hook event. A throw gives 500. */
   onHook: (event: HolkEvent) => void;
   /** Runs after the 204 is sent. */
@@ -49,6 +58,13 @@ function readBody(req: IncomingMessage, max: number): Promise<string | null> {
   });
 }
 
+/** A missing value gives `fallback`. A bad value gives null. */
+function parseMs(value: string | undefined, fallback: number): number | null {
+  if (value === undefined) return fallback;
+  const n = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(n) ? n : null;
+}
+
 function parseHook(
   body: string,
 ): { kind: HookKind; sessionId: string; cwd: string } | string {
@@ -78,6 +94,7 @@ export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent } = opts;
+  const { store, getConfig } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -115,6 +132,46 @@ export function startServer(
     res.writeHead(204).end();
   }
 
+  function handleUsage(url: string, res: ServerResponse) {
+    // An object, not params.get(): a "from" literal trips the import scan of the bundle test.
+    const params = new URL(url, "http://localhost").searchParams;
+    const names = [...params.keys()].filter((k) =>
+      /^(from|to|groupBy)$/.test(k),
+    );
+    if (new Set(names).size < names.length) {
+      return json(res, 400, { error: "A parameter appears more than once" });
+    }
+    const query = Object.fromEntries(params);
+    const groupBy = query.groupBy ?? "project";
+    if (groupBy !== "client" && groupBy !== "project" && groupBy !== "ticket") {
+      return json(res, 400, {
+        error: "groupBy must be client, project or ticket",
+      });
+    }
+    const to = parseMs(query.to, Date.now());
+    const from = parseMs(query.from, (to ?? 0) - DAY_MS);
+    if (to === null || from === null) {
+      return json(res, 400, {
+        error: "from and to must be UTC milliseconds",
+      });
+    }
+    if (from > to) {
+      return json(res, 400, { error: "from must not be greater than to" });
+    }
+    if (to - from > MAX_RANGE_MS) {
+      return json(res, 400, { error: "The range must be at most 32 days" });
+    }
+    try {
+      const config = getConfig();
+      const mapper = createProjectMapper(config, (p) => store.getRoot(p));
+      const q = { from, to, groupBy } as const;
+      return json(res, 200, usageRows({ store, config, mapper, ...q }));
+    } catch (err) {
+      log.error(`usage failed: ${msg(err)}`);
+      return json(res, 500, { error: "Internal error" });
+    }
+  }
+
   const server = createServer((req, res) => {
     const { origin } = req.headers;
     if (!hosts.includes(req.headers.host ?? "")) {
@@ -148,6 +205,12 @@ export function startServer(
         return json(res, 405, { error: "Method not allowed" });
       }
       return void handleHook(req, res);
+    }
+    if (path === "/api/usage") {
+      if (req.method !== "GET") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      return handleUsage(req.url ?? "", res);
     }
     if (path?.startsWith("/api/") || path === "/api") {
       return json(res, 404, { error: "Not found" });

@@ -68,6 +68,8 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       port: config.port,
       version: o.version,
       log,
+      store,
+      getConfig: () => config,
       onHook: (e) => store.append(e),
       onHookSent: (cwd) => {
         const p = saveRoot(cwd)

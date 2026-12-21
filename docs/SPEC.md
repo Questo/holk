@@ -95,6 +95,10 @@ Rules:
   version 1.
   - `from` and `to` are UTC milliseconds. The range is `[from, to)`. The default `to`
     is now. The default `from` is `to` minus 24 hours. A bad value gives 400.
+    A range longer than 32 days gives 400, so one read cannot block the daemon for long.
+    For a longer period, the client requests adjacent ranges one at a time and adds the
+    rows with the same keys. `cost` stays `null` only if it is `null` in all parts.
+    `unpricedModels` is the union.
   - `GET /api/usage?groupBy=client|project|ticket` (default `project`) returns
     `{"rows":[...]}`. A row holds the group keys down to its level (`clientId`,
     `projectId`, `ticket`) and `input`, `output`, `cacheWrite`, `cacheRead`, `cost`,
@@ -348,6 +352,9 @@ Verified on the developer machine (Fedora, Sway on Wayland, Node 24, 2026-12-14)
   gap setting matters most: gaps of 3, 5, 10 and 15 minutes give 6.8, 8.4, 10.7 and
   12.0 hours over the two days.
 - Log volume: 46 MB in 1.2 days, about 1.1 GB in 30 days (estimate).
+- Read cost of `/api/usage` (synthetic events, in-memory store, 2026-12-21): 21,000
+  events take about 130 ms and 255,500 take about 1.7 s. Local logs gave about 700
+  unique messages per active day, and 1,856 on the busiest day.
 
 Not verified:
 

@@ -1,11 +1,20 @@
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { expect, it, vi } from "vitest";
+import type { Config } from "../../src/config.js";
 import { createLogger } from "../../src/log.js";
 import { startServer } from "../../src/server.js";
+import type { Store } from "../../src/store.js";
 
 const lines: string[] = [];
 const log = createLogger("error", (l) => lines.push(l));
+// Options that these tests never reach.
+const unused = {
+  store: {} as Store,
+  getConfig: () => ({}) as Config,
+  onHook: () => {},
+  onHookSent: () => {},
+};
 
 type R = { status: number; body: string };
 const call = (
@@ -33,7 +42,13 @@ async function withServer(
   onShutdown: () => void,
   fn: (port: number) => Promise<void>,
 ) {
-  const s = await startServer({ port: 0, version: "9.9.9", onShutdown, log });
+  const s = await startServer({
+    ...unused,
+    port: 0,
+    version: "9.9.9",
+    onShutdown,
+    log,
+  });
   try {
     await fn(s.port);
   } finally {
@@ -102,7 +117,7 @@ it("a busy port rejects with the port in the message", async () => {
   const port = (blocker.address() as { port: number }).port;
   try {
     await expect(
-      startServer({ port, version: "1", onShutdown: () => {}, log }),
+      startServer({ ...unused, port, version: "1", onShutdown: () => {}, log }),
     ).rejects.toThrow(String(port));
   } finally {
     blocker.close();
