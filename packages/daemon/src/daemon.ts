@@ -1,5 +1,9 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
+import { scanLogs } from "./log-reader.js";
+import { createRootSaver } from "./projects.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
 
@@ -8,6 +12,10 @@ export type DaemonOptions = {
   dbPath: string;
   version: string;
   logWrite?: (line: string) => void;
+  /** Default: <home>/.claude/projects */
+  logsDir?: string;
+  /** Default: 2000. Tests use a short value. */
+  scanIntervalMs?: number;
 };
 export type Daemon = {
   port: number;
@@ -22,12 +30,28 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   const store = openStore(o.dbPath);
   let server: Awaited<ReturnType<typeof startServer>>;
   let stop: () => Promise<void> = async () => {};
+  const saveRoot = createRootSaver(store);
+  const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
+  let inFlight: Promise<void> | undefined;
+  let closing = false;
+  const tick = () => {
+    if (closing || inFlight) return;
+    inFlight = scanLogs(logsDir, store, log, saveRoot, () => closing)
+      .catch((e) => log.error(`log reader failed: ${(e as Error).message}`))
+      .finally(() => {
+        inFlight = undefined;
+      });
+  };
+  let timer: NodeJS.Timeout | undefined;
   const stopped = new Promise<void>((resolve) => {
     let p: Promise<void> | undefined;
     stop = () =>
       (p ??= (async () => {
         try {
+          closing = true;
+          clearInterval(timer);
           await server?.close();
+          await inFlight;
           store.close();
           log.info("stopped");
         } catch (e) {
@@ -47,6 +71,12 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   } catch (e) {
     store.close();
     throw e;
+  }
+  // The timer starts only after the server is up, so a failed start never leaves a scan.
+  // The first scan runs in the background so it never delays the server start.
+  if (!closing) {
+    timer = setInterval(tick, o.scanIntervalMs ?? 2000);
+    tick();
   }
   log.info(`started ${configSummary(config)}`);
   return { port: server.port, stopped, close: stop };

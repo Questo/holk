@@ -53,6 +53,146 @@ describe("scanLogs", () => {
     expect(saved).toEqual(["/w/app", "/w/app"]);
   });
 
+  it("stops between files when shouldStop returns true", async () => {
+    const { root, store, saved } = fresh();
+    writeFileSync(join(root, "a.jsonl"), line("a"));
+    writeFileSync(join(root, "b.jsonl"), line("b"));
+    const log = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+    };
+    await scanLogs(
+      root,
+      store,
+      log,
+      async (p) => {
+        saved.push(p);
+        // If b is opened after the stop, the open fails and the log warns.
+        rmSync(join(root, "b.jsonl"));
+      },
+      () => store.count() >= 1,
+    );
+    expect(store.count()).toBe(1);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("stops inside a file and resumes at the next line without loss or duplicates", async () => {
+    const { root, store, scan } = fresh();
+    const f = join(root, "a.jsonl");
+    const first = line("é1", "/w/é"); // multi-byte
+    writeFileSync(f, first + line("b") + line("c"));
+    const log = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+    };
+    let stop = false;
+    await scanLogs(
+      root,
+      store,
+      log,
+      async () => {
+        stop = true;
+      },
+      () => stop,
+    );
+    expect(store.count()).toBe(1);
+    expect(store.getOffset(f)).toBe(Buffer.byteLength(first));
+    await scan();
+    expect(store.count()).toBe(3);
+  });
+
+  it("saves offset 0 after a truncation even when the stop comes right after the read", async () => {
+    const { root, store, scan } = fresh();
+    const f = join(root, "a.jsonl");
+    writeFileSync(f, line("a") + line("b") + line("c"));
+    await scan();
+    expect(store.count()).toBe(3);
+    writeFileSync(f, line("n1"));
+    const log = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+    };
+    let calls = 0;
+    // Call 1 is the between-files check, call 2 is the check after the read.
+    await scanLogs(
+      root,
+      store,
+      log,
+      async () => {},
+      () => ++calls >= 2,
+    );
+    expect(store.getOffset(f)).toBe(0);
+    appendFileSync(f, line("n2"));
+    await scan();
+    expect(store.count()).toBe(5);
+  });
+
+  it("lets a timer flip the stop flag while one large file is scanned", async () => {
+    const { root, store, scan } = fresh();
+    const f = join(root, "a.jsonl");
+    const total = 5000;
+    writeFileSync(
+      f,
+      Array.from({ length: total }, (_, i) => line(`m${i}`)).join(""),
+    );
+    const log = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+    };
+    let stop = false;
+    let armed = false;
+    await scanLogs(
+      root,
+      store,
+      log,
+      async () => {
+        if (!armed) {
+          armed = true;
+          setImmediate(() => {
+            stop = true;
+          });
+        }
+      },
+      () => stop,
+    );
+    expect(store.count()).toBeGreaterThan(0);
+    expect(store.count()).toBeLessThan(total);
+    await scan();
+    expect(store.count()).toBe(total);
+  });
+
+  it("skips the parse loop when a stop arrives during the read", async () => {
+    const { root, store, scan } = fresh();
+    const f = join(root, "a.jsonl");
+    writeFileSync(f, line("a") + line("b"));
+    const log = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+    };
+    let calls = 0;
+    await scanLogs(
+      root,
+      store,
+      log,
+      async () => {},
+      () => ++calls >= 2, // 1st: between files, 2nd: right after the read
+    );
+    expect(store.count()).toBe(0);
+    expect(store.getOffset(f)).toBe(0);
+    await scan();
+    expect(store.count()).toBe(2);
+  });
+
   it("scans nothing for a missing root", async () => {
     const { root, store, scan } = fresh();
     rmSync(root, { recursive: true });

@@ -15,13 +15,15 @@ export async function scanLogs(
   store: ScanStore,
   log: Logger,
   saveRoot: (path: string) => Promise<void>,
+  shouldStop: () => boolean = () => false,
 ): Promise<void> {
   if (running.has(store)) return;
   running.add(store);
   try {
     for (const path of await findLogs(root, log, true)) {
+      if (shouldStop()) return;
       try {
-        await scanFile(path, store, saveRoot);
+        await scanFile(path, store, saveRoot, shouldStop);
       } catch (e) {
         log.warn(`log reader: cannot read ${path}: ${(e as Error).message}`);
       }
@@ -60,6 +62,7 @@ async function scanFile(
   path: string,
   store: ScanStore,
   saveRoot: (path: string) => Promise<void>,
+  shouldStop: () => boolean,
 ) {
   const f = await open(path, "r");
   let buf: Buffer;
@@ -67,19 +70,31 @@ async function scanFile(
   try {
     const { size } = await f.stat();
     if (size < start) start = 0;
-    // shortcut: reads the whole new part at once; chunk it if one scan grows too big.
+    // shortcut: reads the whole new part at once, so a stop waits for this read;
+    // chunk it if one scan grows too big (follow-up issue).
     buf = Buffer.alloc(size - start);
     const { bytesRead } = await f.read(buf, 0, buf.length, start);
     buf = buf.subarray(0, bytesRead);
   } finally {
     await f.close();
   }
-  const end = buf.lastIndexOf(0x0a) + 1; // bytes up to the last complete line
-  for (const l of buf.subarray(0, end).toString("utf8").split("\n")) {
-    const event = parseLogLine(l);
-    if (!event) continue;
-    store.append(event);
-    if (event.path !== null) await saveRoot(event.path);
+  // Save a truncation reset even when we stop here, or the stale offset skips new data.
+  if (shouldStop()) {
+    if (start !== store.getOffset(path)) store.setOffset(path, start);
+    return;
+  }
+  let end = 0; // bytes up to the last processed complete line
+  let lines = 0;
+  for (let nl = buf.indexOf(0x0a); nl !== -1; nl = buf.indexOf(0x0a, end)) {
+    const event = parseLogLine(buf.subarray(end, nl).toString("utf8"));
+    if (event) {
+      store.append(event);
+      if (event.path !== null) await saveRoot(event.path);
+    }
+    end = nl + 1;
+    // Yield so signal and shutdown handlers can run while one file is scanned.
+    if (++lines % 1000 === 0) await new Promise((r) => setImmediate(r));
+    if (shouldStop()) break;
   }
   if (start + end !== store.getOffset(path)) store.setOffset(path, start + end);
 }

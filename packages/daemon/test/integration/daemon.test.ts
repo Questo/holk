@@ -37,7 +37,13 @@ function setup(config: object | string, port = 0) {
     configPath,
     typeof config === "string" ? config : JSON.stringify({ port, ...config }),
   );
-  return { configPath, dbPath: join(dir, "holk.db"), version: "1.0.0" };
+  const logsDir = mkdtempSync(join(tmpdir(), "holk-int-logs-"));
+  return {
+    configPath,
+    dbPath: join(dir, "holk.db"),
+    version: "1.0.0",
+    logsDir,
+  };
 }
 
 async function freePort() {
