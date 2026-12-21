@@ -193,6 +193,163 @@ describe("scanLogs", () => {
     expect(store.count()).toBe(2);
   });
 
+  describe("chunked read", () => {
+    const quiet = { error() {}, warn() {}, info() {}, debug() {} };
+    const ids = (store: ReturnType<typeof openStore>) =>
+      store
+        .messages(0, Number.MAX_SAFE_INTEGER)
+        .map((e) => e.dedupKey as string)
+        .sort();
+
+    it("stops between chunks and saves the offset after the last whole line", async () => {
+      const { root, store } = fresh();
+      const f = join(root, "a.jsonl");
+      const l = Buffer.byteLength(line("m0"));
+      writeFileSync(f, line("m0") + line("m1") + line("m2") + line("m3"));
+      let calls = 0;
+      // Call 1: between files. Call 2: before chunk 1. Call 3: before chunk 2.
+      await scanLogs(
+        root,
+        store,
+        quiet,
+        async () => {},
+        () => ++calls >= 3,
+        Math.floor(l * 1.5),
+      );
+      expect(calls).toBe(3);
+      expect(ids(store)).toEqual(["m0"]);
+      expect(store.getOffset(f)).toBe(l);
+    });
+
+    it("loses and repeats nothing when a stop hits each chunk boundary", async () => {
+      const { root } = fresh();
+      const f = join(root, "a.jsonl");
+      const all = [
+        line("é1", "/w/é✓"),
+        line("b"),
+        "{not json, spans a chunk\n",
+        line("c", "/w/日本"),
+        line("d"),
+      ];
+      writeFileSync(f, all.join("") + line("tail").trimEnd());
+      for (let k = 2; k <= 40; k++) {
+        const s = openStore(":memory:");
+        let calls = 0;
+        const stopAt = () => ++calls === k;
+        await scanLogs(root, s, quiet, async () => {}, stopAt, 7);
+        const off = s.getOffset(f);
+        const ends = [0];
+        for (const x of all)
+          ends.push(ends[ends.length - 1] + Buffer.byteLength(x));
+        expect(ends).toContain(off);
+        await scanLogs(
+          root,
+          s,
+          quiet,
+          async () => {},
+          () => false,
+          7,
+        );
+        expect(ids(s)).toEqual(["b", "c", "d", "é1"]);
+        expect(s.getOffset(f)).toBe(ends[ends.length - 1]);
+        s.close();
+      }
+    });
+
+    it("stores every event of a file much larger than the chunk size", async () => {
+      const { root, store } = fresh();
+      const total = 60;
+      writeFileSync(
+        join(root, "a.jsonl"),
+        Array.from({ length: total }, (_, i) => line(`m${i}`)).join(""),
+      );
+      const alloc = vi.spyOn(Buffer, "alloc");
+      try {
+        await scanLogs(
+          root,
+          store,
+          quiet,
+          async () => {},
+          () => false,
+          50,
+        );
+        // Memory per read is bounded by the chunk size, not by the file size.
+        expect(
+          Math.max(...alloc.mock.calls.map(([n]) => n)),
+        ).toBeLessThanOrEqual(50);
+      } finally {
+        alloc.mockRestore();
+      }
+      expect(store.count()).toBe(total);
+    });
+
+    it("saves the offset of processed lines when a later line fails", async () => {
+      const { root, store, warn } = fresh();
+      const f = join(root, "a.jsonl");
+      const l = Buffer.byteLength(line("m0"));
+      writeFileSync(f, line("m0") + line("m1") + line("m2") + line("m3"));
+      let n = 0;
+      const log = { error() {}, warn, info() {}, debug() {} };
+      await scanLogs(
+        root,
+        store,
+        log,
+        async () => {
+          if (++n === 3) throw new Error("boom");
+        },
+        () => false,
+        l,
+      );
+      expect(warn).toHaveBeenCalled();
+      expect(store.getOffset(f)).toBe(2 * l);
+    });
+
+    it("copies a line many chunks long only about once", async () => {
+      const { root, store } = fresh();
+      const long = `${"x".repeat(5000)}\n`;
+      writeFileSync(join(root, "a.jsonl"), long + line("m0"));
+      const concat = vi.spyOn(Buffer, "concat");
+      try {
+        await scanLogs(
+          root,
+          store,
+          quiet,
+          async () => {},
+          () => false,
+          10,
+        );
+        const copied = concat.mock.results.reduce(
+          (n, r) => n + (r.value as Buffer).length,
+          0,
+        );
+        expect(copied).toBeLessThanOrEqual(
+          2 * (long.length + line("m0").length),
+        );
+      } finally {
+        concat.mockRestore();
+      }
+      expect(store.count()).toBe(1);
+    });
+
+    it("saves the truncation reset when the stop comes before the first chunk", async () => {
+      const { root, store, scan } = fresh();
+      const f = join(root, "a.jsonl");
+      writeFileSync(f, line("a") + line("b"));
+      await scan();
+      writeFileSync(f, line("n"));
+      let calls = 0;
+      await scanLogs(
+        root,
+        store,
+        quiet,
+        async () => {},
+        () => ++calls >= 2,
+        50,
+      );
+      expect(store.getOffset(f)).toBe(0);
+    });
+  });
+
   it("scans nothing for a missing root", async () => {
     const { root, store, scan } = fresh();
     rmSync(root, { recursive: true });
@@ -244,7 +401,7 @@ describe("scanLogs", () => {
     expect(store.getOffset(f)).toBe(Buffer.byteLength(line("a")));
   });
 
-  it("keeps the offset when storing fails, so the next scan retries", async () => {
+  it("keeps the offset before the failed line, so the next scan retries it", async () => {
     const { root, store, warn, scan } = fresh();
     const f = join(root, "a.jsonl");
     writeFileSync(f, line("a") + line("b"));
@@ -255,7 +412,7 @@ describe("scanLogs", () => {
       real(e);
     };
     await scan();
-    expect(store.getOffset(f)).toBe(0);
+    expect(store.getOffset(f)).toBe(Buffer.byteLength(line("a")));
     expect(warn).toHaveBeenCalled();
     await scan();
     expect(store.count()).toBe(2);
