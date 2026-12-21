@@ -7,7 +7,7 @@ argument-hint: <issue number>
 
 # Ship issue
 
-Run the chain for issue `$ARGUMENTS`. The user still reviews and merges the PR.
+Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Tier workflow can auto-merge a `tier:low` PR.
 
 ## Steps
 
