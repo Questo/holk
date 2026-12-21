@@ -12,28 +12,48 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
 ## Steps
 
 1. Read the issue with `gh issue view $ARGUMENTS`. Stop and report if it lacks the
-   label `ready`, a blocker is open, or a criterion is unclear.
-2. Run the `developer` agent on the issue. It creates the issue branch.
-3. Run the `tester` agent on the branch. Its verdict is `PASS`, `PASS+NOTES` or `FAIL`,
-   with a patch-id.
-4. Run `/code-review` on the branch diff against `main`.
-5. If the tester verdict is `FAIL`, or a review finding is above low (nit), send the
-   developer only the listed findings. It fixes them on the same branch. Then go back
-   to step 3. One fix is one round.
+   label `ready`, a blocker is open, or a criterion is unclear. Run `git fetch origin`.
+2. Run the `developer` agent on the issue. Do not pass a `model` parameter. It creates
+   the issue branch. Then set `B=$(git merge-base origin/main HEAD)`. Use this one base
+   for every diff and patch-id below.
+3. Run the `tester` agent on the branch. Pass `B`. Its verdict is `PASS`, `PASS+NOTES`
+   or `FAIL`, with a patch-id.
+4. Snapshot all work, new files included, and review it with an explicit target:
+   `S0=$(.claude/scripts/snapshot.sh HEAD refs/ship/issue-$ARGUMENTS/r0)`, then
+   `/code-review high --include-nits $B..refs/ship/issue-$ARGUMENTS/r0`.
+   Always type the level (`high`). Never run `/code-review` with no target.
+5. These items block: a tester `FAIL`, an Important finding, or a nit in a blocking class:
+   - security, or a `REVIEW.md` violation;
+   - a break of a CLAUDE.md "Rules" line;
+   - denial of service from untrusted input (nested or user-built regex, unbounded or
+     quadratic work);
+   - path or symlink traversal, shell or command injection.
+
+   If any item blocks, send the developer only the listed findings. It fixes them on the
+   same branch. One fix is one round. For round k, snapshot again
+   (`Sk=$(.claude/scripts/snapshot.sh $S(k-1) refs/ship/issue-$ARGUMENTS/rk)`), then go
+   back to step 3. Review `$B..refs/ship/issue-$ARGUMENTS/rk` in step 4. Every round is a
+   full re-test and a full review.
 6. After 3 rounds, stop. Report to the user what still fails. Do not weaken a test or a
    check to pass.
-7. On `PASS` or `PASS+NOTES` and a clean review:
+7. On `PASS` or `PASS+NOTES` and no blocking item:
    - Run `git add` for the changes, including the tester's integration tests.
    - Commit in the repo commit style. Push the issue branch. Never push `main`.
    - Run `gh pr create --draft`. Fill `.github/pull_request_template.md`. Put the tester
-     report in Evidence. List each review finding and what was done.
-8. Compute the patch-id of the commit: `git diff origin/main...HEAD | git patch-id --stable`
+     report in Evidence. List each blocking finding and what was done. List the other
+     nits under "Review nits not fixed".
+   - Delete the snapshot refs: `git update-ref -d refs/ship/issue-$ARGUMENTS/rN` for each.
+8. Compute the patch-id of the commit: `git diff $B HEAD | git patch-id --stable`
    (first field). It must equal the tester's patch-id. If it differs, go back to step 3.
 9. Post `gh pr comment` with exactly `holk-verdict: PASS patch-id <id> review: clean`.
    Then run `gh pr ready`.
+10. Append one line per round and agent to `~/.claude/routing-log.md`, then one summary line:
+    `date | holk #<n> R<k> dev|test|review | <agent>/<model>@<effort> (frontmatter|param) | <tokens> | <retries> | <result> | no`
+    Take tokens from the agent usage report only. Never bundle rounds.
 
 ## Rules
 
+- Never run `/code-review` without a level and a target.
 - After a rebase or a new commit, run steps 3 and 4 again. Post a new verdict comment.
 - Never merge, approve or close a PR.
 - The user confirms the commit and push prompts.

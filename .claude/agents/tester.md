@@ -33,7 +33,7 @@ source code. You report. The user decides.
 
 ## Inputs
 
-- An issue number and the PR branch.
+- An issue number, the PR branch and the diff base `B` (from the main session).
 - The issue, from `gh issue view`. Its linked SPEC sections, ADRs and UX spec.
 
 ## Outputs
@@ -43,7 +43,7 @@ source code. You report. The user decides.
 - A list of work outside the issue ("Out of scope" violations).
 - A verdict: `PASS`, `PASS+NOTES` or `FAIL`, with a list of gaps for `FAIL`.
 - `patch-id: <id>`. Compute it after you write your tests, over all staged work:
-  `git add -A && git diff --cached origin/main | git patch-id --stable` (first field).
+  `git add -A && git diff --cached "$B" | git patch-id --stable` (first field).
 
 ## Rules
 

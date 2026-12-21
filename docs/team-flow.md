@@ -76,9 +76,9 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  │   │   verdict: PASS │ PASS+NOTES │ FAIL  + patch-id         │
  │   │        │                                                │
  │   │        ▼                                                │
- │   │   /code-review on the diff against main                 │
+ │   │   /code-review <level> on B..snapshot (explicit target) │
  │   │        │                                                │
- │   │   FAIL or finding above low?                            │
+ │   │   FAIL, Important or blocking nit (REVIEW.md)?         │
  │   └── yes: only those findings go to [developer]            │
  │       (max 3 rounds, then stop and report to the user)      │
  │                                                             │
