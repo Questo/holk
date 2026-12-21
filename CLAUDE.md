@@ -59,7 +59,8 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 5. The requirements agent drafts issues. The user approves the drafts. The issues
    are created with `needs-review`. The user sets `ready`.
 6. The user runs `/ship-issue <n>` for one `ready` issue. It runs the developer, the
-   tester and `/code-review`. Failures and findings above low go back to the developer,
+   tester and `/code-review`. Failures, findings above low and blocking nits (`REVIEW.md`)
+   go back to the developer,
    at most 3 fix rounds. Then it opens a draft pull request.
 7. The user reviews and merges. Exception: the Tier workflow auto-merges a `tier:low`
    pull request when CI passes and the verdict patch-id matches the diff. The user

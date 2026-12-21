@@ -5,6 +5,7 @@
 docs/SPEC.md
 docs/adr/*
 CLAUDE.md
+REVIEW.md
 .claude/*
 .github/*
 
