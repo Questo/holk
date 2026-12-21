@@ -6,6 +6,7 @@
       "**",
       "!.github/ISSUE_TEMPLATE",
       "!.claude/agents",
+      "!.claude/skills",
       "!.claude/settings.local.json"
     ]
   },
