@@ -81,6 +81,8 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  │   │   FAIL, Important or blocking nit (REVIEW.md)?         │
  │   └── yes: only those findings go to [developer]            │
  │       (max 3 rounds, then stop and report to the user)      │
+ │       Fix round: short fix brief to [developer]; light      │
+ │       re-test unless the last verdict was FAIL; full review │
  │                                                             │
  │   no: main adds, commits, pushes the issue branch           │
  │       (user confirms the commit and push prompts)           │
