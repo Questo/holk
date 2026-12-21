@@ -1,4 +1,17 @@
-import { readFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
+import { dirname, resolve } from "node:path";
 
 export const LOG_LEVELS = ["error", "warn", "info", "debug"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -57,8 +70,22 @@ const DEFAULTS: Config = {
 
 type Obj = Record<string, unknown>;
 
+export class ConfigInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigInvalidError";
+  }
+}
+
+export class ConfigChangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigChangeError";
+  }
+}
+
 function fail(file: string, key: string, problem: string): never {
-  throw new Error(`Invalid config ${file}: ${key} ${problem}`);
+  throw new ConfigInvalidError(`Invalid config ${file}: ${key} ${problem}`);
 }
 
 const isObj = (v: unknown): v is Obj =>
@@ -125,10 +152,14 @@ export function loadConfig(filePath: string): Config {
   try {
     raw = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (e) {
-    throw new Error(
+    throw new ConfigInvalidError(
       `Invalid config ${filePath}: bad JSON: ${(e as Error).message}`,
     );
   }
+  return validate(raw, filePath);
+}
+
+function validate(raw: unknown, filePath: string): Config {
   if (!isObj(raw)) fail(filePath, "config", "must be an object");
   const f = filePath;
   for (const k of Object.keys(raw)) {
@@ -200,4 +231,62 @@ export function loadConfig(filePath: string): Config {
   });
 
   return { ...structuredClone(DEFAULTS), ...raw } as Config;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Re-reads the file, applies `change`, checks and renames a temp file over it. Calls run one at a time. */
+export function updateConfig(
+  filePath: string,
+  change: (config: Config) => Config,
+): Promise<Config> {
+  const run = queue.then(() => {
+    const next = validateChange(filePath, change(loadConfig(filePath)));
+    // Write next to the real file, so a symlinked config.json stays a link.
+    const target = resolveTarget(filePath);
+    mkdirSync(dirname(target), { recursive: true });
+    const tmp = `${target}.${process.pid}.tmp`;
+    try {
+      const fd = openSync(tmp, "w");
+      try {
+        writeSync(fd, `${JSON.stringify(next, null, 2)}\n`);
+        fsyncSync(fd); // so a crash cannot leave an empty file after the rename
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmp, target);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
+    }
+    return next;
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
+function resolveTarget(filePath: string): string {
+  try {
+    return realpathSync(filePath);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  try {
+    // dangling link (shortcut: one hop only)
+    return lstatSync(filePath).isSymbolicLink()
+      ? resolve(dirname(filePath), readlinkSync(filePath))
+      : filePath;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return filePath;
+  }
+}
+
+// A bad result is a caller bug, not an invalid file.
+function validateChange(filePath: string, next: Config): Config {
+  try {
+    return validate(JSON.parse(JSON.stringify(next)), filePath);
+  } catch (e) {
+    throw new ConfigChangeError((e as Error).message);
+  }
 }
