@@ -37,7 +37,8 @@ tests. You do not decide scope, technology or contracts.
 - The issue number from the user. Read it with `gh issue view`.
 - `docs/SPEC.md` sections and ADRs that the issue lists.
 - The package you change.
-- In a fix round: the listed findings from the main session. Do not re-read the SPEC
+- In a fix round: the fix brief from the main session. Work from the brief. Read only
+  the files the findings name, their tests and direct callers. Do not re-read the SPEC
   or ADRs unless a finding names them.
 
 ## Outputs

@@ -29,11 +29,27 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
      quadratic work);
    - path or symlink traversal, shell or command injection.
 
-   If any item blocks, send the developer only the listed findings. It fixes them on the
-   same branch. One fix is one round. For round k, snapshot again
+   If any item blocks, send the developer only the fix brief below. It fixes the findings
+   on the same branch. One fix is one round. For round k, snapshot again
    (`Sk=$(.claude/scripts/snapshot.sh $S(k-1) refs/ship/issue-$ARGUMENTS/rk)`), then go
    back to step 3. Review `$B..refs/ship/issue-$ARGUMENTS/rk` in step 4. Every round is a
-   full re-test and a full review.
+   full review.
+
+   Fix brief. Send exactly this and nothing more:
+
+   ```
+   Fix round <k> for issue #<n> on branch <branch>. Do not re-read the SPEC or ADRs unless a finding names them.
+   Findings to fix (each needs a red test first):
+   1. [<source: tester|review>] <file>:<line> - <finding text> - <criterion or REVIEW.md rule>
+   Do not change other files, except a test file next to a named file. Report with the same headings as before. List each finding as fixed or not fixed, with the test name.
+   ```
+
+   Re-test mode. Pass the tester `mode: full` or `mode: light`, the prior tester report,
+   and the files changed since the prior round (`git diff --name-only $S(k-1) $Sk`).
+   Round 0 is full. A fix round is full if the prior tester verdict was `FAIL`, or if
+   `.claude/ship-full` exists. Otherwise it is light. This applies to all tiers.
+   If `.claude/ship-full` exists, run every round in full mode (full re-test, developer
+   gets the prior full context as before).
 6. After 3 rounds, stop. Report to the user what still fails. Do not weaken a test or a
    check to pass.
 7. On `PASS` or `PASS+NOTES` and no blocking item:
@@ -49,6 +65,8 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    Then run `gh pr ready`.
 10. Append one line per round and agent to `~/.claude/routing-log.md`, then one summary line:
     `date | holk #<n> R<k> dev|test|review | <agent>/<model>@<effort> (frontmatter|param) | <tokens> | <retries> | <result> | no`
+    The tester line includes the mode: `holk #<n> R<k> test light | tester/sonnet@medium (frontmatter) | <tokens> | 0 | PASS, 3 carried | no`.
+    The developer line for a fix round says `dev brief`: `holk #<n> R<k> dev brief | ...`.
     Take tokens from the agent usage report only. Never bundle rounds.
 
 ## Rules
