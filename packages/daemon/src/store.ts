@@ -16,6 +16,7 @@ export type Store = {
   setRoot(path: string, root: string): void;
   messages(fromMs: number, toMs: number): HolkEvent[];
   messageBefore(fromMs: number, ids: string[]): HolkEvent[];
+  hooks(fromMs: number, toMs: number): HolkEvent[];
   sessionFacts(ids: string[]): Map<string, SessionFact>;
   sessionsInRange(fromMs: number, toMs: number): string[];
   pragma(name: string): unknown;
@@ -205,6 +206,13 @@ export function openStore(
       );
       return ids.flatMap((id) => q.all(id, from).map(toEvent));
     },
+    hooks: (from, to) =>
+      db
+        .prepare(
+          `${SELECT} WHERE kind IN (${marks(HOOKS)}) AND time >= ? AND time < ? ORDER BY time, id`,
+        )
+        .all(...HOOKS, from, to)
+        .map(toEvent),
     sessionFacts(ids) {
       const facts = new Map<string, SessionFact>();
       // One query per kind: a single-kind LIMIT 1 uses the (kind, item_id, time) index

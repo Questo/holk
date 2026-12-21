@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HookKind } from "@holk/shared";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.js";
 import { createLogger } from "./log.js";
@@ -682,5 +683,325 @@ describe("GET /api/usage", () => {
     expect(lines).toEqual(["error usage failed: db boom"]);
     store.messages = messages;
     expect((await get()).status).toBe(200);
+  });
+});
+
+describe("GET /api/sessions", () => {
+  const HOUR = 3_600_000;
+  const NOW = 1_800_000_000_000;
+  const dir = mkdtempSync(join(tmpdir(), "holk-api-sessions-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const stores: Store[] = [];
+  afterEach(() => {
+    while (stores.length) stores.pop()?.close();
+  });
+  let n = 0;
+
+  const config: Config = {
+    port: 1,
+    logLevel: "info",
+    activeGapMinutes: 5,
+    mascot: true,
+    prices: { m: { input: 1, output: 0, cacheWrite: 0, cacheRead: 0 } },
+    clients: [
+      { id: "c1", name: "C1", ticketRegex: "[A-Z]+-\\d+" },
+      { id: "c2", name: "C2", ticketRegex: "feat" },
+    ],
+    projects: [
+      { id: "p1", clientId: "c1", name: "P1", paths: [{ path: "/work/a" }] },
+      { id: "p2", clientId: "c1", name: "P2", paths: [{ path: "/work/b" }] },
+      { id: "p3", clientId: "c2", name: "P3", paths: [{ path: "/work/c" }] },
+    ],
+  };
+
+  type Extra = {
+    id?: string;
+    path?: string;
+    branch?: string | null;
+    input?: number;
+  };
+
+  async function sessionsSetup() {
+    const store = openStore(join(dir, `s${n++}.db`));
+    stores.push(store);
+    const clock = { now: NOW };
+    const lines: string[] = [];
+    const srv = await startServer({
+      ...noHook,
+      port: 0,
+      version: "1",
+      onShutdown: () => {},
+      log: createLogger("error", (l) => lines.push(l)),
+      store,
+      getConfig: () => config,
+      now: () => clock.now,
+    });
+    open.push(srv);
+    let key = 0;
+    const msg = (time: number, x: Extra = {}) =>
+      store.append({
+        kind: "session.message",
+        time,
+        itemId: x.id ?? "s1",
+        path: x.path ?? "/work/a",
+        repo: null,
+        branch: x.branch === undefined ? "feat/AB-1" : x.branch,
+        dedupKey: `k${key++}`,
+        payload: {
+          model: "m",
+          input: x.input ?? 1,
+          output: 0,
+          cacheWrite: 0,
+          cacheRead: 0,
+        },
+      });
+    const hook = (kind: HookKind, time: number, x: Extra = {}) =>
+      store.append({
+        kind,
+        time,
+        itemId: x.id ?? "s1",
+        path: x.path ?? "/work/a",
+        repo: null,
+        branch: null,
+        dedupKey: null,
+        payload: {},
+      });
+    const get = async (query = "") => {
+      const res = await fetch(
+        `http://127.0.0.1:${srv.port}/api/sessions${query}`,
+      );
+      return { status: res.status, body: await res.json() };
+    };
+    const sessions = async (query = "") => {
+      const res = await get(query);
+      expect(res.status).toBe(200);
+      return (res.body as { sessions: Record<string, unknown>[] }).sessions;
+    };
+    return { port: srv.port, store, clock, lines, msg, hook, get, sessions };
+  }
+
+  it("returns 200 with an empty list when there are no events", async () => {
+    const { get } = await sessionsSetup();
+    expect(await get()).toEqual({ status: 200, body: { sessions: [] } });
+  });
+
+  it.each([
+    "from=abc",
+    "to=",
+    "from=2000&to=1000",
+    `from=0&to=${32 * 24 * HOUR + 1}`,
+    "from=0&from=0&to=1",
+    "to=1&to=2&from=0",
+  ])("returns 400 for %s", async (query) => {
+    const { get } = await sessionsSetup();
+    const res = await get(`?${query}`);
+    expect(res).toEqual({ status: 400, body: { error: expect.any(String) } });
+  });
+
+  it("gives 405 for other methods", async () => {
+    const { port } = await sessionsSetup();
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      const res = await raw(
+        port,
+        { Host: `127.0.0.1:${port}` },
+        method,
+        "/api/sessions",
+      );
+      expect(res.status).toBe(405);
+    }
+  });
+
+  it("lists each session with any event in [from, to), newest lastTime first", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(999, { id: "before" });
+    msg(1000, { id: "message" });
+    msg(1500, { id: "message" });
+    hook("session.prompt", 1800, { id: "hook" });
+    hook("session.started", 2000, { id: "at-to" });
+    const list = await sessions("?from=1000&to=2000");
+    expect(list.map((s) => [s.id, s.firstTime, s.lastTime])).toEqual([
+      ["hook", 1800, 1800],
+      ["message", 1000, 1500],
+    ]);
+  });
+
+  it("takes firstTime and lastTime from events in the range only", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(500);
+    hook("session.prompt", 1100);
+    msg(1200);
+    hook("session.idle", 1300);
+    msg(2500);
+    const list = await sessions("?from=1000&to=2000");
+    expect(list.map((s) => [s.firstTime, s.lastTime])).toEqual([[1100, 1300]]);
+  });
+
+  it("takes path from the latest event and branch from the latest event with a branch", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(1000, { path: "/work/a", branch: "feat/AB-1" });
+    msg(1100, { path: "/work/a", branch: "feat/AB-2" });
+    hook("session.idle", 1200, { path: "/work/b" });
+    hook("session.started", 1300, { id: "bare", path: "/elsewhere" });
+    const list = await sessions("?from=0&to=2000");
+    expect(
+      list.map(({ id, path, branch, clientId, projectId, ticket }) => ({
+        id,
+        path,
+        branch,
+        clientId,
+        projectId,
+        ticket,
+      })),
+    ).toEqual([
+      {
+        id: "bare",
+        path: "/elsewhere",
+        branch: null,
+        clientId: null,
+        projectId: null,
+        ticket: null,
+      },
+      {
+        id: "s1",
+        path: "/work/b",
+        branch: "feat/AB-2",
+        clientId: "c1",
+        projectId: "p2",
+        ticket: "AB-2",
+      },
+    ]);
+  });
+
+  it.each([
+    ["no project", "/elsewhere", null],
+    ["a project with another ticketRegex", "/work/c", "p3"],
+  ])(
+    "takes ticket from the branch's project when the later path is in %s",
+    async (_, path, projectId) => {
+      const { msg, hook, sessions } = await sessionsSetup();
+      msg(1000);
+      hook("session.idle", 1100, { path });
+      const list = await sessions("?from=0&to=2000");
+      expect(list).toMatchObject([
+        { path, projectId, branch: "feat/AB-1", ticket: "AB-1" },
+      ]);
+      expect(list[0]).not.toHaveProperty("branchPath");
+    },
+  );
+
+  it("totals only the range, per session", async () => {
+    const { msg, sessions } = await sessionsSetup();
+    msg(NOW - 2 * HOUR - 60_000, { input: 100 });
+    msg(NOW - 2 * HOUR + 60_000, { input: 2_000_000 });
+    msg(NOW - 2 * HOUR + 180_000, { input: 1_000_000 });
+    msg(NOW - HOUR, { id: "s2", input: 5 });
+    const list = await sessions(`?from=${NOW - 2 * HOUR}&to=${NOW}`);
+    const totals = list.map((s) => ({
+      id: s.id,
+      input: s.input,
+      output: s.output,
+      cacheWrite: s.cacheWrite,
+      cacheRead: s.cacheRead,
+      cost: s.cost,
+      unpricedModels: s.unpricedModels,
+      activeMs: s.activeMs,
+    }));
+    const zero = { output: 0, cacheWrite: 0, cacheRead: 0, unpricedModels: [] };
+    expect(totals).toEqual([
+      { id: "s2", ...zero, input: 5, cost: 0.000005, activeMs: 0 },
+      // 60 s of the interval that starts before `from`, plus 120 s.
+      { id: "s1", ...zero, input: 3_000_000, cost: 3, activeMs: 180_000 },
+    ]);
+  });
+
+  it("gives zero totals to a session with hook events only", async () => {
+    const { hook, sessions } = await sessionsSetup();
+    hook("session.prompt", NOW - 1000);
+    expect(await sessions()).toMatchObject([
+      {
+        input: 0,
+        output: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+        cost: null,
+        unpricedModels: [],
+        activeMs: 0,
+      },
+    ]);
+  });
+
+  it.each([
+    ["session.started", "idle"],
+    ["session.idle", "idle"],
+    ["session.prompt", "running"],
+    ["session.waiting", "waiting"],
+    ["session.stopped", "ended"],
+  ] as const)("gives %s the state %s", async (kind, state) => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    const older =
+      kind === "session.prompt" ? "session.stopped" : "session.prompt";
+    hook(older, NOW - 3000);
+    hook(kind, NOW - 2000);
+    msg(NOW - 1000);
+    expect(await sessions()).toMatchObject([{ state }]);
+  });
+
+  it("gives unknown to a session with no hook event", async () => {
+    const { msg, sessions } = await sessionsSetup();
+    msg(NOW - 1000);
+    expect(await sessions()).toMatchObject([{ state: "unknown" }]);
+  });
+
+  it("takes state from the latest hook at any time, outside the range too", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(NOW - 3000);
+    hook("session.waiting", NOW - 1000);
+    const query = `?from=${NOW - HOUR}&to=${NOW - 2000}`;
+    expect(await sessions(query)).toMatchObject([
+      { state: "waiting", lastTime: NOW - 3000 },
+    ]);
+  });
+
+  it("gets the state of a hook in the range when the messages are old", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(NOW - 48 * HOUR);
+    hook("session.prompt", NOW - 1000);
+    expect(await sessions()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("gives ended when the latest event of any kind is over 4 hours old", async () => {
+    const { msg, hook, clock, sessions } = await sessionsSetup();
+    hook("session.prompt", NOW - 1000);
+    hook("session.prompt", NOW - 1000, { id: "s2" });
+    // A newer message keeps s2 alive.
+    msg(NOW, { id: "s2" });
+    const states = async () =>
+      Object.fromEntries(
+        (await sessions(`?from=${NOW - HOUR}&to=${NOW + 1}`)).map((s) => [
+          s.id,
+          s.state,
+        ]),
+      );
+    clock.now = NOW - 1000 + 4 * HOUR;
+    expect(await states()).toEqual({ s1: "running", s2: "running" });
+    clock.now += 1;
+    expect(await states()).toEqual({ s1: "ended", s2: "running" });
+  });
+
+  it("counts an event after the range for the 4-hour rule", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    hook("session.prompt", NOW - 6 * HOUR);
+    msg(NOW - 1000);
+    const query = `?from=${NOW - 24 * HOUR}&to=${NOW - 5 * HOUR}`;
+    expect(await sessions(query)).toMatchObject([{ state: "running" }]);
+  });
+
+  it("uses the clock for the default to", async () => {
+    const { msg, clock, sessions } = await sessionsSetup();
+    msg(5000);
+    clock.now = 6000;
+    expect((await sessions()).map((s) => s.id)).toEqual(["s1"]);
+    clock.now = 5000;
+    expect(await sessions()).toEqual([]);
   });
 });
