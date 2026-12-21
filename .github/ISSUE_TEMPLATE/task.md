@@ -27,6 +27,7 @@ If you need more than one, split the issue.>
 
 - [ ] <Observable result 1>
 - [ ] <Observable result 2>
+- [ ] <Edge case: empty, unparsable or missing input, or the error path, with the expected result.>
 - [ ] Tests cover the criteria above.
 
 ## Out of scope

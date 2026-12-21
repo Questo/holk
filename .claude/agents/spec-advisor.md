@@ -22,7 +22,7 @@ you never edit files.
 # Read first
 
 - `docs/SPEC.md`: the source of truth.
-- `CLAUDE.md` and the ADRs in `docs/adr/` that touch the question.
+- The ADRs in `docs/adr/` that touch the question.
 - The code that the question touches.
 
 # Rules

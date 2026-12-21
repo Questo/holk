@@ -48,6 +48,15 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  │   User sets label: ready   (one issue at a time)            │
  └─────────────────────────────────────────────────────────────┘
         │
+        ▼   only if a draft issue or a developer stop says
+        │   "needs SPEC decision"
+ ┌─────────────────────────────────────────────────────────────┐
+ │ STEP 4b: SPEC DECISION (optional)                           │
+ │                                                             │
+ │   main ──▶ [spec-advisor]                                   │
+ │   options + recommendation ──▶ user decides, edits SPEC     │
+ └─────────────────────────────────────────────────────────────┘
+        │
         ▼   repeat for each ready issue, in dependency order
  ┌─────────────────────────────────────────────────────────────┐
  │ STEP 5: SHIP ISSUE (user runs /ship-issue 12)               │
