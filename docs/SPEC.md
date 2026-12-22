@@ -1,6 +1,7 @@
 # Holk: Specification
 
-Status: draft v0.1. Layout of the dashboard is open and owned by UX (see `UX-BRIEF.md`).
+Status: draft v0.1. UX owns the layout of the dashboard and settings UI (see
+`ux/dashboard.md` and `ux/clients.md`).
 
 ## 1. Problem
 
@@ -92,7 +93,7 @@ Rules:
 - An error uses the right HTTP status and the body `{"error":"<message>"}`.
 - Step 1 endpoints: `GET /api/status` returns `{"name":"holk","version":"<version>"}`.
   `POST /api/shutdown` stops the daemon.
-- Step 2 and 3 endpoints. The daemon applies path, ticket, cost and active-time rules
+- Step 2 and 3 endpoints, and step 4 where marked. The daemon applies path, ticket, cost and active-time rules
   when it reads (SPEC 6). The dashboard polls every 2 seconds. There is no push in
   version 1.
   - `from` and `to` are UTC milliseconds. The range is `[from, to)`. The default `to`
@@ -121,19 +122,19 @@ Rules:
     price.
   - `POST /api/assign` with `{"path","projectId"}` adds a path rule to an existing
     project. The daemon stores the main repository root of `path` (from git, else from
-    `path_roots`, else `path` itself). If the git remote is in an organization of the
+    `path_roots`, else `path` itself). From step 4, if the git remote is in an organization of the
     project's client, it also stores `connectionId` and `repo`. If not, the assign still
     succeeds. It returns `{"path","projectId","connectionId","repo","remote"}`.
     `connectionId` and `repo` are `null` if not set. `remote` is as in
     `POST /api/folder` and shows why. It gives 400 for a bad field or an unknown
     project, 405, 409 if the path is already a rule or the config file is invalid, and
     413 for a body over 64 KB.
-  - `GET /api/config` returns `{"mascot","clients","projects"}` in the form of SPEC 10.
+  - `GET /api/config` (step 4) returns `{"mascot","clients","projects"}` in the form of SPEC 10.
     Each connection also has `tokenState`: `missing`, `unchecked`, `ok` or `refused`.
     The daemon keeps the states in memory. A read does not open the keyring. The state
     is `unchecked` after a start, after a new token, or if the keyring cannot be read. A
     failed network call does not change it.
-  - `POST /api/config` with one or more of `mascot`, `client` and `project` saves them
+  - `POST /api/config` (step 4) with one or more of `mascot`, `client` and `project` saves them
     in one write. `client` and `project` are whole entries in the form of SPEC 10. The
     page creates each `id`. A known `id` replaces the entry, and a new one adds it. The
     daemon stores only the SPEC 10 keys. A connection may also have `token`. An empty or
@@ -143,12 +144,12 @@ Rules:
     `connectionId` that the project's client does not have, or a saved connection that
     is left out; 409 if a path is in the config twice or the config file is invalid; 503
     if the keyring is not available. After a 503, nothing is saved.
-  - `POST /api/delete` with `{"projectId"}` or `{"clientId"}` deletes an empty project
+  - `POST /api/delete` (step 4) with `{"projectId"}` or `{"clientId"}` deletes an empty project
     or client. The response is 204. It gives 400 for an unknown id and 409 if the
     project has paths, the client has projects or the config file is invalid. For a
     client, the daemon first deletes the tokens of its connections. If the keyring is
     not available, it gives 503 and deletes nothing.
-  - `POST /api/folder` with `{"path"}` returns `{"path","exists","remote"}`. `path` is
+  - `POST /api/folder` (step 4) with `{"path"}` returns `{"path","exists","remote"}`. `path` is
     the main repository root, found as in `POST /api/assign`. `remote` comes from the
     git remote `origin`. It is `null` if there is none or git cannot read the folder,
     `{"host"}` for another host, and `{"host","organization","repo"}` for Azure DevOps.
@@ -323,8 +324,8 @@ project, with back-off on errors and rate limits.
   `output`, `cacheWrite` and `cacheRead`. A model with no price has no cost estimate.
 - Other keys: `clients` (`id`, `name`, `color`, `ticketRegex`, `connections` with
   `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
-  `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path`,
-  `connectionId`, `repo`).
+  `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path` and
+  optional `connectionId` and `repo`).
 - `path` in `paths` is absolute. The daemon ignores a rule with any other path, also one
   with `~`. When the dashboard saves a path, the daemon replaces a leading `~` with the
   home directory. Any other path that is not absolute gives 400. A new path is stored as
@@ -424,5 +425,4 @@ Not verified:
 
 ## 15. Open items
 
-- Dashboard layout and mascot placement: UX.
 - Whether the mascot sprites may be shared with other users.
