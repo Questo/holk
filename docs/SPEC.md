@@ -34,10 +34,12 @@ sessions at the same time and jumps between them.
 
 - **Client**: a customer. Holds provider connections, a color, a default ticket regex.
 - **Project**: belongs to one client. Holds paths. May override color and ticket regex.
-- **Path**: a directory on disk, in one project. Has one provider connection. The repo
-  (organization, repository) pre-fills from the git remote.
-- **Provider connection**: a provider account for a client (for example one Azure DevOps
-  organization). Has its own token in the OS keyring.
+- **Path**: a directory on disk, in one project. Has at most one provider connection. A
+  path without one counts AI use only. The organization and repository pre-fill from the
+  git remote.
+- **Provider connection**: a provider account for one client (for example one Azure
+  DevOps organization). Has its own token in the OS keyring, stored under the connection
+  `id`. Connections never share a token.
 - **Session**: one AI session, keyed by the Claude Code session ID.
 - **Ticket**: an id parsed from a branch name by regex.
 
@@ -119,9 +121,40 @@ Rules:
     price.
   - `POST /api/assign` with `{"path","projectId"}` adds a path rule to an existing
     project. The daemon stores the main repository root of `path` (from git, else from
-    `path_roots`, else `path` itself) and returns `{"path","projectId"}`. It gives 400 for a bad field or an
-    unknown project, 405, 409 if the path is already a rule or the config file is
-    invalid, and 413 for a body over 64 KB.
+    `path_roots`, else `path` itself). If the git remote is in an organization of the
+    project's client, it also stores `connectionId` and `repo`. If not, the assign still
+    succeeds. It returns `{"path","projectId","connectionId","repo","remote"}`.
+    `connectionId` and `repo` are `null` if not set. `remote` is as in
+    `POST /api/folder` and shows why. It gives 400 for a bad field or an unknown
+    project, 405, 409 if the path is already a rule or the config file is invalid, and
+    413 for a body over 64 KB.
+  - `GET /api/config` returns `{"mascot","clients","projects"}` in the form of SPEC 10.
+    Each connection also has `tokenState`: `missing`, `unchecked`, `ok` or `refused`.
+    The daemon keeps the states in memory. A read does not open the keyring. The state
+    is `unchecked` after a start, after a new token, or if the keyring cannot be read. A
+    failed network call does not change it.
+  - `POST /api/config` with one or more of `mascot`, `client` and `project` saves them
+    in one write. `client` and `project` are whole entries in the form of SPEC 10. The
+    page creates each `id`. A known `id` replaces the entry, and a new one adds it. The
+    daemon stores only the SPEC 10 keys. A connection may also have `token`. An empty or
+    absent `token` keeps the stored one. The daemon removes `token` from the entry,
+    saves it in the keyring, then writes the file. It checks the token with the provider
+    after it responds. The response is 204. It gives 400 for a bad field, a
+    `connectionId` that the project's client does not have, or a saved connection that
+    is left out; 409 if a path is in the config twice or the config file is invalid; 503
+    if the keyring is not available. After a 503, nothing is saved.
+  - `POST /api/delete` with `{"projectId"}` or `{"clientId"}` deletes an empty project
+    or client. The response is 204. It gives 400 for an unknown id and 409 if the
+    project has paths, the client has projects or the config file is invalid. For a
+    client, the daemon first deletes the tokens of its connections. If the keyring is
+    not available, it gives 503 and deletes nothing.
+  - `POST /api/folder` with `{"path"}` returns `{"path","exists","remote"}`. `path` is
+    the main repository root, found as in `POST /api/assign`. `remote` comes from the
+    git remote `origin`. It is `null` if there is none or git cannot read the folder,
+    `{"host"}` for another host, and `{"host","organization","repo"}` for Azure DevOps.
+    The response and the logs never hold the remote URL, because it can contain a
+    password. It changes nothing.
+  - These three `POST` endpoints also give 405, and 413 for a body over 64 KB.
   - `POST /api/hook`: the body is `HookPost` (ADR 0002), checked by hand. `kind` is one
     of the five hook kinds. `sessionId` and `cwd` are non-empty strings. Extra fields
     are ignored. The response is 204 on success, 400 for bad JSON or a bad field, 405
@@ -165,6 +198,9 @@ Dedup keys:
 - Hook event: `NULL`. Each hook call is one event.
 
 Retention: keep all data in version 1.
+
+Deleting a project or client deletes no events. A path or `repo` that is added again
+gets its old events back.
 
 ### Storage
 
@@ -289,6 +325,14 @@ project, with back-off on errors and rate limits.
   `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
   `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path`,
   `connectionId`, `repo`).
+- `path` in `paths` is absolute. The daemon ignores a rule with any other path, also one
+  with `~`. When the dashboard saves a path, the daemon replaces a leading `~` with the
+  home directory. Any other path that is not absolute gives 400. A new path is stored as
+  its main repository root, as in `POST /api/assign`. A saved path stays as it is.
+- `provider` is `azure-devops`. An Azure DevOps `organization` has only letters, digits
+  and hyphens. `repo` is `<project>/<repository>`, without URL encoding.
+- Each connection `id` is unique in the file.
+- A change from the dashboard applies at once.
 - `ticketRegex` is a JavaScript regular expression. The start-up check only tests that
   it compiles. The time limit in section 7 covers slow patterns.
 - The daemon validates the file with its own checks and uses no schema library.
@@ -302,10 +346,11 @@ project, with back-off on errors and rate limits.
 - Reject requests with a wrong `Origin` header. The allowed `Origin` values are
   `http://127.0.0.1:<port>` and `http://localhost:<port>`. This blocks
   the browser from reading local data.
-- Accept requests with no `Origin` header. Browsers send `Origin` on cross-site
-  requests, so only non-browser clients (hooks, `curl`) arrive without it.
-  `GET` requests must not change state.
-- Tokens never go in the config file or the database.
+- Accept requests with no `Origin` header. Hooks and `curl` send none. A browser also
+  sends none for some cross-site `GET` requests, for example an image. So `GET` requests
+  must not change state, and must not take a filesystem path.
+- Tokens never go in the config file, the database or the logs. The web server accepts a
+  token but never returns one, also not in an error.
 - The installer shows the change to the Claude Code settings and asks before it
   writes the hooks.
 
@@ -324,9 +369,10 @@ project, with back-off on errors and rate limits.
 2. AI usage: hooks, log reader, project and ticket mapping, cost, active time. Until
    step 8, add the hook entries by hand.
 3. Session overview (live state).
-4. Azure DevOps provider, polling, event store.
+4. Keyring, Azure DevOps provider, polling, event store, and the endpoints for config,
+   delete and folder.
 5. Notifier and click-to-open.
-6. Dashboard UI from the UX design.
+6. Dashboard UI and settings UI from the UX designs.
 7. Tray and mascot.
 8. Installer and autostart. Remove the hand-added hook entries before you run
    `holk install`.
