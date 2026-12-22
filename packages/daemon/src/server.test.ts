@@ -510,7 +510,7 @@ describe("GET /api/usage", () => {
       port: 0,
       version: "1",
       onShutdown: () => {},
-      log: createLogger("error", (l) => lines.push(l)),
+      log: createLogger("warn", (l) => lines.push(l)),
       store,
       getConfig: () => current.config,
     });
@@ -690,6 +690,35 @@ describe("GET /api/usage", () => {
     store.messages = messages;
     expect((await get()).status).toBe(200);
   });
+
+  it("gives ticket null and logs a warning for a slow ticketRegex", async () => {
+    const { store, get, current, lines } = await usageSetup();
+    const slow = config();
+    slow.clients = [{ id: "c1", name: "C1", ticketRegex: "([A-Z]+-?)+\\d+$" }];
+    current.config = slow;
+    store.append({
+      kind: "session.message",
+      time: Date.now() - 1000,
+      itemId: "s1",
+      path: "/work/a",
+      repo: null,
+      branch: `${"A".repeat(27)}!`,
+      dedupKey: "slow",
+      payload: {
+        model: "m",
+        input: 7,
+        output: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+      },
+    });
+    const res = await get("?groupBy=ticket");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ rows: [{ ticket: null, input: 7 }] });
+    expect(lines).toEqual([
+      'warn ticketRegex of client "C1" took over 100 ms and is off until restart',
+    ]);
+  });
 });
 
 describe("GET /api/sessions", () => {
@@ -737,7 +766,7 @@ describe("GET /api/sessions", () => {
       port: 0,
       version: "1",
       onShutdown: () => {},
-      log: createLogger("error", (l) => lines.push(l)),
+      log: createLogger("warn", (l) => lines.push(l)),
       store,
       getConfig: () => config,
       now: () => clock.now,
@@ -785,6 +814,21 @@ describe("GET /api/sessions", () => {
     };
     return { port: srv.port, store, clock, lines, msg, hook, get, sessions };
   }
+
+  it("gives ticket null and logs a warning for a slow ticketRegex", async () => {
+    const { msg, sessions, lines } = await sessionsSetup();
+    const p1 = config.projects[0] as Config["projects"][number];
+    p1.ticketRegex = "([A-Z]+-?)+\\d+$|SESSIONS";
+    msg(NOW - 1000, { branch: `${"A".repeat(27)}!` });
+    try {
+      expect(await sessions()).toMatchObject([{ ticket: null }]);
+    } finally {
+      delete p1.ticketRegex;
+    }
+    expect(lines).toEqual([
+      'warn ticketRegex of project "P1" took over 100 ms and is off until restart',
+    ]);
+  });
 
   it("returns 200 with an empty list when there are no events", async () => {
     const { get } = await sessionsSetup();

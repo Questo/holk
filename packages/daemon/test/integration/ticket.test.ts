@@ -69,6 +69,15 @@ describe("ticketFor integration", () => {
     }
   });
 
+  it("treats regex and branch as data, never as script source", () => {
+    const code = ["$", "{process.exit()}"].join("");
+    const branch = `x/\`);throw 1;//${code}"'\\ABC-1`;
+    expect(ticketFor(cfg("\\);throw|ABC-\\d+"), "p", branch)).toBe(");throw");
+    expect(ticketFor(cfg("\\$\\{process\\.exit\\(\\)\\}"), "p", branch)).toBe(
+      code,
+    );
+  });
+
   it("an empty-matching regex must not give an empty ticket", () => {
     expect(ticketFor(cfg("\\d*"), "p", "main")).toBeNull();
     expect(ticketFor(cfg(undefined, ""), "p", "main")).toBeNull();
