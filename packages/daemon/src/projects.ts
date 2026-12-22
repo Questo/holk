@@ -20,9 +20,11 @@ export function mainRepoRoot(path: string): Promise<string | null> {
         { timeout: 5000, env: gitEnv() },
         (err, stdout) => {
           // The first entry is the main repository.
+          // shortcut: a submodule gives <super>/.git/modules/<name>, fix when the SPEC defines submodule roots.
           // shortcut: no -z (needs git 2.36), so a path with a newline fails to parse.
           const first = err ? "" : stdout.split("\n")[0];
-          resolve(first.startsWith("worktree ") ? first.slice(9) : null);
+          // git prints an empty path for a repository at the filesystem root.
+          resolve(first.startsWith("worktree ") ? first.slice(9) || "/" : null);
         },
       );
     } catch {
@@ -55,7 +57,7 @@ export function createRootSaver(
 }
 
 // Not a regex: /\/+$/ is quadratic on a long run of slashes that is not at the end.
-const norm = (p: string) => {
+export const norm = (p: string) => {
   let end = p.length;
   while (p[end - 1] === "/") end--;
   return p.slice(0, end);
