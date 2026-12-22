@@ -4,6 +4,15 @@ An ADR records one decision and the reason for it. The SPEC (`../SPEC.md`) says 
 the system is now. ADRs say why. If they conflict, the accepted ADR wins. Then fix
 the SPEC in the same change.
 
+## Index
+
+Add one line here for each new ADR.
+
+- [0001](0001-sqlite-driver.md): SQLite driver for the daemon store is `node:sqlite`; Node `>=24.15.0`.
+- [0002](0002-event-types.md): `@holk/shared` holds the event types and one `const` array of kinds.
+- [0003](0003-node-type-definitions.md): Node type definitions come from `@types/node` in the root.
+- [0004](0004-bundle-holk-package.md): `rolldown` bundles the workspace into the `holk` package.
+
 ## When an ADR is required
 
 - A change to `packages/shared` contracts.
