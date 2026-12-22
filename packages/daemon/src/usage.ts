@@ -8,6 +8,7 @@ import {
   type MessageEvent,
   unionMs,
 } from "./intervals.js";
+import type { Logger } from "./log.js";
 import type { createProjectMapper } from "./projects.js";
 import type { Store } from "./store.js";
 import { ticketFor } from "./ticket.js";
@@ -44,13 +45,14 @@ export function groupKey(
   mapper: Mapper,
   groupBy: GroupBy,
   e: MessageEvent,
+  log?: Logger,
 ): Key {
   const hit = e.path === null ? null : mapper(e.path);
   const key: Key = { clientId: hit?.clientId ?? null };
   if (groupBy === "client") return key;
   key.projectId = hit?.projectId ?? null;
   if (groupBy === "project") return key;
-  key.ticket = ticketFor(config, key.projectId, e.branch);
+  key.ticket = ticketFor(config, key.projectId, e.branch, log);
   return key;
 }
 
@@ -119,12 +121,18 @@ export function usageRows(o: {
   from: number;
   to: number;
   groupBy: GroupBy;
+  log?: Logger;
 }): { rows: UsageRow[] } {
-  const { store, config, from, to, groupBy } = o;
+  const { store, config, from, to, groupBy, log } = o;
   const mapper = memoMapper(o.mapper);
-  const { groups } = rollup(store, config, from, to, (e) =>
-    JSON.stringify(groupKey(config, mapper, groupBy, e)),
-  );
+  // One key per message: a regex can time out between the interval and token passes.
+  const keys = new Map<MessageEvent, string>();
+  const { groups } = rollup(store, config, from, to, (e) => {
+    const k =
+      keys.get(e) ?? JSON.stringify(groupKey(config, mapper, groupBy, e, log));
+    keys.set(e, k);
+    return k;
+  });
   const rows = [...groups].map(
     ([k, g]) =>
       ({

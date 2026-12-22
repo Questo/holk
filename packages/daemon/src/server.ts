@@ -245,7 +245,7 @@ export function startServer(
     const range = parseRange(query, now());
     if (typeof range === "string") return json(res, 400, { error: range });
     return respond(res, "usage", (config, mapper) =>
-      usageRows({ store, config, mapper, groupBy, ...range }),
+      usageRows({ store, config, mapper, groupBy, log, ...range }),
     );
   }
 
@@ -257,7 +257,7 @@ export function startServer(
     const range = parseRange(query, time);
     if (typeof range === "string") return json(res, 400, { error: range });
     return respond(res, "sessions", (config, mapper) =>
-      sessionRows({ store, config, mapper, now: time, ...range }),
+      sessionRows({ store, config, mapper, now: time, log, ...range }),
     );
   }
 

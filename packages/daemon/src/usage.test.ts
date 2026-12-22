@@ -109,6 +109,20 @@ describe("usageRows", () => {
     expect(rows[0]).toMatchObject({ clientId: "c1", projectId: "p1" });
   });
 
+  it("keeps a message's tokens and time in one row on a timeout", () => {
+    const cfg = config({
+      clients: [{ id: "c1", name: "C1", ticketRegex: "([A-Z]+-?)+\\d+$" }],
+    });
+    const { add, run } = setup(cfg);
+    add("s", 1 * MIN, "/work/a", "AB-1");
+    add("s", 2 * MIN, "/work/a", `${"A".repeat(27)}!`);
+    add("s", 3 * MIN, "/work/a", "main");
+    expect(run("ticket")).toMatchObject([
+      { ticket: "AB-1", input: 1, activeMs: MIN },
+      { ticket: null, input: 2, activeMs: MIN },
+    ]);
+  });
+
   it("counts an interval that starts before from, cut at from", () => {
     const { add, run } = setup();
     add("s", 8 * MIN, "/work/a", null);

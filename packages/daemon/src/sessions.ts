@@ -1,5 +1,6 @@
 import type { HolkEvent } from "@holk/shared";
 import type { Config } from "./config.js";
+import type { Logger } from "./log.js";
 import type { SessionFact, Store } from "./store.js";
 import { ticketFor } from "./ticket.js";
 import {
@@ -47,8 +48,9 @@ export function sessionRows(o: {
   from: number;
   to: number;
   now: number;
+  log?: Logger;
 }): { sessions: SessionRow[] } {
-  const { store, config, from, to, now } = o;
+  const { store, config, from, to, now, log } = o;
   const mapper = memoMapper(o.mapper);
   const { messages, groups } = rollup(store, config, from, to, (e) => e.itemId);
   // Both lists are in time order. On equal times a hook event counts as the later one.
@@ -96,7 +98,7 @@ export function sessionRows(o: {
         ...groupTotals(config, g?.msgs ?? [], g?.ivs ?? []),
         clientId: hit?.clientId ?? null,
         projectId,
-        ticket: ticketFor(config, branchProjectId, s.branch),
+        ticket: ticketFor(config, branchProjectId, s.branch, log),
       };
     });
   return { sessions };
