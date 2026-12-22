@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Drafts ADRs for technology and contract decisions. Owns packages/shared design. Use before a decision that touches dependencies, shared contracts or SPEC architecture rules.
+description: Drafts ADRs that decide which technology, dependency or contract to use. Owns packages/shared design. Use before a decision that touches dependencies, shared contracts or SPEC architecture rules.
 tools: Read, Grep, Glob, Write, Edit, Bash, WebSearch, WebFetch
 model: opus
 effort: high

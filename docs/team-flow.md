@@ -1,7 +1,51 @@
-# Team flow: example scenario
+# Team flow
+
+The main session reads this before flow work. `CLAUDE.md` holds the rules for all agents.
+
+## Agents
+
+- `architect`: drafts ADRs in `docs/adr/`. Exists.
+- `spec-advisor`: gives options and a recommendation for one SPEC gap. Read-only. Exists.
+- `requirements`: drafts GitHub issues from the SPEC and ADRs. Exists.
+- `ux`: writes UX specs in `docs/ux/` for UI work. Exists.
+- `developer`: implements one `ready` issue in one package, using TDD. Exists.
+- `tester`: checks acceptance criteria and writes integration tests. Exists.
+
+Do not delegate to an agent that does not exist. Tell the user instead.
+
+## Feature flow
+
+1. The user describes the feature.
+2. The SPEC changes first. Nothing is built that the SPEC does not describe.
+3. If the feature needs a new dependency, a `packages/shared` change or a technology
+   choice, the architect drafts an ADR. The user accepts it.
+4. For UI work, a UX spec comes before the issues.
+5. The requirements agent drafts issues. The user approves the drafts. The issues
+   are created with `needs-review`. The user sets `ready`.
+6. If a draft issue or a developer stop says "needs SPEC decision", the `spec-advisor`
+   gives options and a recommendation. The user decides and changes the SPEC.
+7. The user runs `/ship-issue <n>` for one `ready` issue. It runs the developer, the
+   tester and `/code-review`. Failures, findings above low and blocking nits (`REVIEW.md`)
+   go back to the developer, at most 3 fix rounds. Then it opens a draft pull request.
+   A pre-existing finding never blocks; it becomes a follow-up in the PR body. A SPEC gap
+   is parked as "needs SPEC decision" (step 6). If the user defers a parked gap, or a
+   pre-existing finding that is Important or in a blocking class, no verdict is posted,
+   so the pull request does not auto-merge.
+8. The user reviews and merges. Exception: the Tier workflow auto-merges a `tier:low`
+   pull request when CI passes and the verdict patch-id matches the diff. The user
+   reviews it after the merge. Kill switch: `gh variable set AUTO_MERGE --body off`.
+
+For parallel issues, run one session per issue with `claude --worktree issue-<n>`. Run
+`pnpm install` first.
+
+## After a merge
+
+- The main session checks the linked issue with `gh issue view <n>`. If it is open, tell the user.
+
+## Example scenario
 
 Scenario: "Show stale pull requests on the dashboard."
-Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
+Source: this file and `.claude/agents/`. The SPEC is the source of truth.
 
 ```
  USER (project lead)                MAIN SESSION (coordinator)

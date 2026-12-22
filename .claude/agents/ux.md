@@ -29,7 +29,8 @@ layout to you. You do not write code, HTML, ADRs, issues or the SPEC.
 
 ## Inputs
 
-- `docs/SPEC.md`, `docs/UX-BRIEF.md`, `docs/adr/` and `docs/ux/`.
+- `docs/SPEC.md`, `docs/UX-BRIEF.md` and `docs/ux/`.
+- The ADR index in `docs/adr/README.md`. Open only the ADRs that touch web or server.
 - The request from the user or the main session.
 
 ## Outputs

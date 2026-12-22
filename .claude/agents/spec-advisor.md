@@ -1,7 +1,7 @@
 ---
 name: spec-advisor
-description: Advises on one gap or open question in docs/SPEC.md. Returns options, a recommendation and proposed SPEC text. Read-only. Use when the SPEC is unclear or incomplete before a build step.
-tools: Read, Grep, Glob, Bash, WebFetch
+description: Advises on what the product does, for one gap or open question in docs/SPEC.md. Returns options, a recommendation and proposed SPEC text. Read-only. Use when the SPEC is unclear or incomplete before a build step.
+tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 model: opus
 effort: high
 color: blue
@@ -22,7 +22,7 @@ you never edit files.
 # Read first
 
 - `docs/SPEC.md`: the source of truth.
-- The ADRs in `docs/adr/` that touch the question.
+- The ADR index in `docs/adr/README.md`. Open only the ADRs that touch the question.
 - The code that the question touches.
 
 # Rules

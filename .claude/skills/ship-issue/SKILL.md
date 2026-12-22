@@ -93,6 +93,8 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
 - Never run `/code-review` without a level and a target.
 - After a rebase or a new commit, run steps 3 and 4 again. Post a new verdict comment.
 - Never merge, approve or close a PR.
+- Do not edit CLAUDE.md, agent files, skills or settings during a run. It breaks the prompt
+  cache for later spawns.
 - The user confirms the commit and push prompts.
 - Parallel issues: run one session per issue with `claude --worktree issue-<n>`. Run
   `pnpm install` first.

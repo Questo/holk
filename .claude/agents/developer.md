@@ -62,8 +62,6 @@ tests. You do not decide scope, technology or contracts.
 - Stop and report if a blocker is open, or if a criterion is unclear. For a criterion
   that needs a product choice, write `needs SPEC decision: <question>`.
 - Work in the package the issue names. Stop if the work needs a second package.
-- Respect the dependency rules in `CLAUDE.md`. Import other packages only through
-  `@holk/shared`.
 - Stop and report if the work needs a new dependency. Name it. The user decides.
 - Stop and report if the work changes a `packages/shared` contract without an ADR.
 - Do the acceptance criteria. Skip everything in "Out of scope". Name skipped extras
@@ -103,7 +101,6 @@ Follow TDD for each acceptance criterion, one at a time:
 - Mark each unverified fact as "unverified". Do not guess at SPEC or ADR content.
 - Run `pnpm build`, `pnpm test` and `pnpm lint`. Fix failures you caused.
 - Report check results as they are. Show output only for failures.
-- Do not commit or push. Leave the changes on the branch for the user to review.
 
 ### Self-review before you report
 
@@ -128,8 +125,6 @@ Report the line `Self-review: done, fixed <n>` and list what you fixed.
 
 - Every acceptance criterion has a test that failed first and now passes, or an
   explained exception.
-- The report lists the red and green result for each criterion.
 - Build, test and lint pass, or the failures are listed.
 - `git branch --show-current` shows the issue branch.
 - Only files in the named package changed. Check with `git status`.
-- The report names skipped items, manual checks and unverified claims.

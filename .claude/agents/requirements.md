@@ -22,7 +22,7 @@ ADRs or the SPEC.
 
 ## Inputs
 
-- `docs/SPEC.md`, `docs/adr/` and `.github/ISSUE_TEMPLATE/task.md`.
+- `docs/SPEC.md`, the ADR index `docs/adr/README.md` and `.github/ISSUE_TEMPLATE/task.md`.
 - Open and closed issues, from `gh issue list`.
 - The request from the user or the main session.
 
@@ -34,7 +34,7 @@ ADRs or the SPEC.
 
 ## Rules
 
-- Read the SPEC and the ADRs before you draft.
+- Read the SPEC and the ADR index before you draft. Open only the relevant ADRs.
 - Run `gh issue list --state all` first. Do not create a duplicate.
 - Follow the issue template exactly. Keep its section names.
 - One package per issue. One issue, one pull request. Split larger work.
@@ -68,7 +68,8 @@ ADRs or the SPEC.
   when the issue has no testable behavior, such as config, docs or scaffold work.
 - Mark each unverified claim as "unverified".
 - Show the full draft first. Create the issue only after the user says yes.
-- Create issues with `gh issue create --body-file`. Use the label `needs-review`.
+- Create issues with `gh issue create ... --body-file -` and a heredoc. Never write a file.
+  Use the label `needs-review`.
 - Never set the label `ready`. Only the user does.
 - Create several issues in one dependency order. Report the numbers.
 
