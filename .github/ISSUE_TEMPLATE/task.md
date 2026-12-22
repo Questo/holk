@@ -15,7 +15,7 @@ If you need more than one, split the issue.>
 
 ## Size
 
-Estimated changed lines: <n> (source + tests. Split the issue if above 400.)
+Estimated changed lines: <total> (source <n> + tests <n>. Split the issue if above 400.)
 Risk paths: <none | paths from `.github/risk-paths.txt` (tier:high)>
 
 ## Read first

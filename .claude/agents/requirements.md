@@ -38,8 +38,10 @@ ADRs or the SPEC.
 - Run `gh issue list --state all` first. Do not create a duplicate.
 - Follow the issue template exactly. Keep its section names.
 - One package per issue. One issue, one pull request. Split larger work.
-- Estimate the changed lines for each draft: source and tests, added and deleted. Put the
-  number in "Size".
+- Estimate the changed lines for each draft, added and deleted. Estimate source lines and
+  test lines separately. Put both numbers and the total in "Size".
+- For daemon work, expect test lines at about 5 to 10 times the source lines, unless you have
+  a reason to expect less.
 - Split an issue with an estimate above 400 lines. Each part must be deliverable and testable
   alone. State the order with "Depends on #x" in "Blocked by". `tier.yml` marks a pull request
   above 400 lines `tier:high`, and large diffs cost much more to ship.

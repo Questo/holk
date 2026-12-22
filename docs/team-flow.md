@@ -49,7 +49,7 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  └─────────────────────────────────────────────────────────────┘
         │
         ▼   only if a draft issue or a developer stop says
-        │   "needs SPEC decision"
+        │   "needs SPEC decision" (also for a /ship-issue finding)
  ┌─────────────────────────────────────────────────────────────┐
  │ STEP 4b: SPEC DECISION (optional)                           │
  │                                                             │
@@ -80,6 +80,8 @@ Source: `CLAUDE.md` and `.claude/agents/`. The SPEC is the source of truth.
  │   │        │                                                │
  │   │   FAIL, Important or blocking nit (REVIEW.md)?         │
  │   └── yes: only those findings go to [developer]            │
+ │       (not pre-existing ones: PR follow-ups; not SPEC gaps: │
+ │       parked, "needs SPEC decision", the user decides)      │
  │       (max 3 rounds, then stop and report to the user)      │
  │       Fix round: short fix brief to [developer]; light      │
  │       re-test unless the last verdict was FAIL; full review │

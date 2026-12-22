@@ -63,6 +63,10 @@ Do not delegate to an agent that does not exist. Tell the user instead.
 7. The user runs `/ship-issue <n>` for one `ready` issue. It runs the developer, the
    tester and `/code-review`. Failures, findings above low and blocking nits (`REVIEW.md`)
    go back to the developer, at most 3 fix rounds. Then it opens a draft pull request.
+   A pre-existing finding never blocks; it becomes a follow-up in the PR body. A SPEC gap
+   is parked as "needs SPEC decision" (step 6). If the user defers a parked gap, or a
+   pre-existing finding that is Important or in a blocking class, no verdict is posted,
+   so the pull request does not auto-merge.
 8. The user reviews and merges. Exception: the Tier workflow auto-merges a `tier:low`
    pull request when CI passes and the verdict patch-id matches the diff. The user
    reviews it after the merge. Kill switch: `gh variable set AUTO_MERGE --body off`.

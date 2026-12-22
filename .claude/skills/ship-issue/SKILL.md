@@ -22,6 +22,9 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    `S0=$(.claude/scripts/snapshot.sh HEAD refs/ship/issue-$ARGUMENTS/r0)`, then
    `/code-review high --include-nits $B..refs/ship/issue-$ARGUMENTS/r0`.
    Always type the level (`high`). Never run `/code-review` with no target.
+   From round 1, add this text after the target: the findings of all prior rounds, each with
+   its severity, and "A finding on code that did not change since it was first reported keeps
+   its first severity, unless you show a new concrete failure scenario."
 5. These items block: a tester `FAIL`, an Important finding, or a nit in a blocking class:
    - security, or a `REVIEW.md` violation;
    - a break of a CLAUDE.md "Rules" line;
@@ -29,13 +32,25 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
      quadratic work);
    - path or symlink traversal, shell or command injection.
 
+   A finding that `/code-review` marks pre-existing never blocks. List it in the PR body as a
+   follow-up. If it is Important or in a blocking class above, also report it to the user
+   before you commit.
+
+   Before each fix round, check each blocking item. If the fix needs behavior that
+   `docs/SPEC.md` does not define, do not send it to the developer. This includes a choice
+   between fix designs with different behavior. Mark it `needs SPEC decision` and report it.
+   The user can run `spec-advisor` or make a follow-up issue. Send the other blocking items
+   to the developer. A parked item still blocks the PR, unless the user says that it can go
+   to a follow-up issue. If only parked items block, stop.
+
    If any item blocks, send the developer only the fix brief below. It fixes the findings
    on the same branch. One fix is one round. For round k, snapshot again
    (`Sk=$(.claude/scripts/snapshot.sh $S(k-1) refs/ship/issue-$ARGUMENTS/rk)`), then go
    back to step 3. Review `$B..refs/ship/issue-$ARGUMENTS/rk` in step 4. Every round is a
    full review.
 
-   Fix brief. Send exactly this and nothing more:
+   Fix brief. Send exactly this and nothing more. Copy each finding text, `file:line` and
+   rule. Do not add a fix design, an approach or code.
 
    ```
    Fix round <k> for issue #<n> on branch <branch>. Do not re-read the SPEC or ADRs unless a finding names them.
@@ -56,17 +71,21 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    - Run `git add` for the changes, including the tester's integration tests.
    - Commit in the repo commit style. Push the issue branch. Never push `main`.
    - Run `gh pr create --draft`. Fill `.github/pull_request_template.md`. Put the tester
-     report in Evidence. List each blocking finding and what was done. List the other
-     nits under "Review nits not fixed".
+     report in Evidence. List each blocking finding and what was done. List follow-ups.
+     Mark each follow-up that stops the verdict comment (step 9). List the other nits under
+     "Review nits not fixed".
    - Delete the snapshot refs: `git update-ref -d refs/ship/issue-$ARGUMENTS/rN` for each.
 8. Compute the patch-id of the commit: `git diff $B HEAD | git patch-id --stable`
    (first field). It must equal the tester's patch-id. If it differs, go back to step 3.
 9. Post `gh pr comment` with exactly `holk-verdict: PASS patch-id <id> review: clean`.
    Then run `gh pr ready`.
+   Do not post this comment if the user deferred a `needs SPEC decision` item, or if a
+   pre-existing finding is Important or in a blocking class (step 5). The PR stays manual-merge.
 10. Append one line per round and agent to `~/.claude/routing-log.md`, then one summary line:
     `date | holk #<n> R<k> dev|test|review | <agent>/<model>@<effort> (frontmatter|param) | <tokens> | <retries> | <result> | no`
     The tester line includes the mode: `holk #<n> R<k> test light | tester/sonnet@medium (frontmatter) | <tokens> | 0 | PASS, 3 carried | no`.
     The developer line for a fix round says `dev brief`: `holk #<n> R<k> dev brief | ...`.
+    The review line notes each parked finding: `... | 1 needs SPEC decision | no`.
     Take tokens from the agent usage report only. Never bundle rounds.
 
 ## Rules

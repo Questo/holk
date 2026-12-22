@@ -11,3 +11,6 @@ Report these as Important, even when small:
 - Unbounded memory or quadratic work on file or network input.
 - Path or symlink traversal. Shell or command injection.
 - A test that uses the real home directory, keyring or network.
+
+Keep severity stable. A finding on code that did not change since it was first reported keeps
+its first severity, unless you show a new concrete failure scenario.
