@@ -14,6 +14,7 @@ const unused = {
   getConfig: () => ({}) as Config,
   onHook: () => {},
   onHookSent: () => {},
+  onAssign: async () => "",
 };
 
 type R = { status: number; body: string };

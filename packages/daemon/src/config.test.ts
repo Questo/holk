@@ -7,12 +7,13 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   ConfigChangeError,
   ConfigInvalidError,
@@ -20,6 +21,17 @@ import {
   updateConfig,
 } from "./config.js";
 import type { Config } from "./index.js";
+
+// A nearly full disk: writeSync stores only part of the text and does not throw.
+const disk = vi.hoisted(() => ({ shortWrite: false }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...fs,
+    writeSync: (fd: number, text: string) =>
+      fs.writeSync(fd, disk.shortWrite ? text.slice(0, 5) : text),
+  };
+});
 
 const dir = mkdtempSync(join(tmpdir(), "holk-config-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -273,6 +285,24 @@ describe("updateConfig", () => {
     }
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(readdirSync(sub)).toEqual(["config.json"]);
+  });
+
+  it("writes the whole file when a write call is short", async () => {
+    const file = write({ port: 3000 });
+    disk.shortWrite = true;
+    try {
+      await updateConfig(file, (c) => ({ ...c, port: 4000 }));
+    } finally {
+      disk.shortWrite = false;
+    }
+    expect(loadConfig(file).port).toBe(4000);
+  });
+
+  it.each([0o600, 0o664])("keeps the file mode %i", async (mode) => {
+    const file = write({ port: 3000 });
+    chmodSync(file, mode);
+    await updateConfig(file, (c) => ({ ...c, port: 4000 }));
+    expect(statSync(file).mode & 0o777).toBe(mode);
   });
 
   it("removes the temp file when rename fails", async () => {

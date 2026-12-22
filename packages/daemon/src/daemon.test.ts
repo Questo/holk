@@ -3,6 +3,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -10,7 +13,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (orig) => {
@@ -79,6 +82,21 @@ vi.mock("./projects.js", async (orig) => {
     },
   };
 });
+const assignSpy = vi.hoisted(() => ({
+  calls: 0,
+  gate: null as Promise<void> | null,
+}));
+vi.mock("./assign.js", async (orig) => {
+  const m = await orig<typeof import("./assign.js")>();
+  return {
+    ...m,
+    assignPath: async (...a: Parameters<typeof m.assignPath>) => {
+      assignSpy.calls++;
+      await assignSpy.gate;
+      return m.assignPath(...a);
+    },
+  };
+});
 const { startDaemon } = await import("./daemon.js");
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
 
@@ -90,6 +108,8 @@ afterEach(async () => {
   rootSpy.gate = null;
   rootSpy.paths = [];
   rootSpy.finished = 0;
+  assignSpy.calls = 0;
+  assignSpy.gate = null;
   while (running.length) await running.pop()?.close();
 });
 
@@ -436,5 +456,208 @@ describe("POST /api/hook wiring", () => {
     await closing;
     expect(rootSpy.finished).toBe(1);
     expect(spy.closed).toBe(1);
+  });
+});
+
+const assignConfig = {
+  clients: [{ id: "c1", name: "C1" }],
+  projects: [{ id: "p1", clientId: "c1", name: "P1" }],
+};
+const assign = (
+  port: number,
+  body: unknown = { path: "/w/a", projectId: "p1" },
+) =>
+  fetch(`http://127.0.0.1:${port}/api/assign`, {
+    method: "POST",
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+const assignSetup = async (config: object = assignConfig) => {
+  const s = await setup(config);
+  const d = await startDaemon(s.opts);
+  running.push(d);
+  return { ...s, d };
+};
+const rulesIn = (configPath: string) =>
+  JSON.parse(readFileSync(configPath, "utf8")).projects[0].paths;
+
+describe("POST /api/assign", () => {
+  const home = mkdtempSync(join(tmpdir(), "holk-home-"));
+
+  // assignPath runs real git, so move the user's git config away.
+  beforeEach(() => {
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("XDG_CONFIG_HOME", home);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs with HOME and XDG_CONFIG_HOME in a temp folder", () => {
+    expect(process.env.HOME).toBe(home);
+    expect(process.env.XDG_CONFIG_HOME).toBe(home);
+  });
+
+  it("returns 200 with the stored path and writes the rule", async () => {
+    const { port, opts } = await assignSetup();
+    const res = await assign(port, { path: "/w/a/", projectId: "p1" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ path: "/w/a", projectId: "p1" });
+    expect(rulesIn(opts.configPath)).toEqual([{ path: "/w/a" }]);
+  });
+
+  it("moves a stored session from Unassigned into the project", async () => {
+    const { opts, dbPath, port } = await setup(assignConfig);
+    const { openStore } = await import("./store.js");
+    const seed = openStore(dbPath);
+    seed.append({
+      kind: "session.message",
+      time: Date.now() - 1000,
+      itemId: "s1",
+      path: "/w/a",
+      repo: null,
+      branch: null,
+      dedupKey: "k1",
+      payload: {
+        model: "m",
+        input: 1,
+        output: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+      },
+    });
+    seed.close();
+    running.push(await startDaemon(opts));
+    const usage = async () =>
+      (await fetch(`http://127.0.0.1:${port}/api/usage`)).json();
+    expect(await usage()).toMatchObject({ rows: [{ projectId: null }] });
+    expect((await assign(port)).status).toBe(200);
+    const after = await usage();
+    expect(after.rows).toHaveLength(1);
+    expect(after).toMatchObject({ rows: [{ projectId: "p1" }] });
+  });
+
+  it.each([
+    ["bad JSON", "{bad"],
+    ["an empty body", ""],
+    ["a null body", "null"],
+    ["an array body", "[]"],
+    ["no path", { projectId: "p1" }],
+    ["an empty path", { path: "", projectId: "p1" }],
+    ["a relative path", { path: "w/a", projectId: "p1" }],
+    ["a number path", { path: 5, projectId: "p1" }],
+    ["no projectId", { path: "/w/a" }],
+    ["an empty projectId", { path: "/w/a", projectId: "" }],
+    ["a number projectId", { path: "/w/a", projectId: 5 }],
+    ["an unknown projectId", { path: "/w/a", projectId: "nope" }],
+  ])("returns 400 for %s", async (_n, body) => {
+    const { port, opts, lines } = await assignSetup();
+    const before = readFileSync(opts.configPath, "utf8");
+    const res = await assign(port, body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+    expect(readFileSync(opts.configPath, "utf8")).toBe(before);
+    expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
+  });
+
+  it("returns 409 for a duplicate rule", async () => {
+    const { port } = await assignSetup();
+    expect((await assign(port)).status).toBe(200);
+    const res = await assign(port);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+  });
+
+  it.each(["{bad", '{"nope":1}'])(
+    "returns 409 and keeps an invalid config file %s",
+    async (text) => {
+      const { port, opts } = await assignSetup();
+      writeFileSync(opts.configPath, text);
+      const res = await assign(port);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: expect.any(String) });
+      expect(readFileSync(opts.configPath, "utf8")).toBe(text);
+    },
+  );
+
+  it("returns 500, logs one error and keeps the config when the write fails", async () => {
+    const { port, opts, lines } = await assignSetup();
+    const blocker = `${realpathSync(opts.configPath)}.${process.pid}.tmp`;
+    mkdirSync(blocker);
+    const res = await assign(port);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Internal error" });
+    expect(lines.filter((l) => l.startsWith("error "))).toHaveLength(1);
+    // A second try is no duplicate, on disk or in memory.
+    rmdirSync(blocker);
+    expect(rulesIn(opts.configPath)).toBeUndefined();
+    expect((await assign(port)).status).toBe(200);
+  });
+
+  it.each(["GET", "PUT", "DELETE"])("returns 405 for %s", async (method) => {
+    const { port, opts } = await assignSetup();
+    const res = await fetch(`http://127.0.0.1:${port}/api/assign`, { method });
+    expect(res.status).toBe(405);
+    expect(rulesIn(opts.configPath)).toBeUndefined();
+  });
+
+  it("returns 413 for a body over 64 KB", async () => {
+    const { port, opts } = await assignSetup();
+    const res = await assign(port, {
+      path: `/${"a".repeat(64 * 1024)}`,
+      projectId: "p1",
+    });
+    expect(res.status).toBe(413);
+    expect(rulesIn(opts.configPath)).toBeUndefined();
+  });
+
+  it.each([
+    ["Host", { host: "evil.com" }],
+    ["Origin", { origin: "http://evil.com" }],
+  ])("returns 403 for a wrong %s and writes nothing", async (_n, headers) => {
+    const { port, opts } = await assignSetup();
+    // fetch forbids setting Host, so use node:http.
+    const { request } = await import("node:http");
+    const status = await new Promise((resolve, reject) => {
+      request({ port, path: "/api/assign", method: "POST", headers }, (res) =>
+        resolve(res.resume().statusCode),
+      )
+        .on("error", reject)
+        .end(JSON.stringify({ path: "/w/a", projectId: "p1" }));
+    });
+    expect(status).toBe(403);
+    expect(assignSpy.calls).toBe(0);
+    expect(rulesIn(opts.configPath)).toBeUndefined();
+  });
+
+  it("keeps both rules when two assigns overlap", async () => {
+    const { port } = await assignSetup();
+    const both = await Promise.all(
+      ["/w/a", "/w/b"].map((path) => assign(port, { path, projectId: "p1" })),
+    );
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    // Both rules are in the file and a repeat is a duplicate.
+    for (const path of ["/w/a", "/w/b"]) {
+      expect((await assign(port, { path, projectId: "p1" })).status).toBe(409);
+    }
+  });
+
+  it("close waits for a running assign before it closes the store", async () => {
+    const { port, opts, d, lines } = await assignSetup();
+    let release = () => {};
+    assignSpy.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    // close() cuts the connection, so the client gets no response.
+    const req = assign(port).catch(() => {});
+    await until(() => assignSpy.calls === 1);
+    spy.closed = 0;
+    const closing = d.close();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spy.closed).toBe(0);
+    release();
+    await closing;
+    await req;
+    expect(rulesIn(opts.configPath)).toEqual([{ path: "/w/a" }]);
+    expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
   });
 });
