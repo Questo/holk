@@ -1,0 +1,457 @@
+@font-face {
+  font-family: "Familjen Grotesk";
+  src: url("fonts/FamiljenGrotesk.ttf");
+  font-weight: 400 700;
+}
+:root {
+  color-scheme: light;
+  --page: #dce4e6;
+  --board: #cfd9dc;
+  --seam: #bfcbcf;
+  --ink: #26221d;
+  --muted: #4c5857;
+  --wood: #c9a878;
+  --lamp: #ffc545;
+  --dark: #17120d;
+}
+:root[data-mode="night"] {
+  color-scheme: dark;
+  --page: #0e1b1a;
+  --board: #132423;
+  --seam: #0a1514;
+  --ink: #e4ece6;
+  --muted: #9db0aa;
+  --wood: #a88a60;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  background: var(--page);
+  color: var(--ink);
+  font:
+    15px / 1.4 "Familjen Grotesk",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 64px;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+a {
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+.sr {
+  position: absolute;
+  clip-path: inset(50%);
+}
+h2 {
+  font-size: 19px;
+  margin-bottom: 14px;
+}
+
+/* The entrance hole: dark = idle, lit = a session works or news is unread. */
+.hole {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8%;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: var(--dark);
+}
+.running .hole,
+.waiting .hole,
+.unread .hole,
+.logo .hole {
+  background: radial-gradient(
+    circle at 50% 65%,
+    #ffe3a0,
+    var(--lamp) 55%,
+    #d98f1c
+  );
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 16px 32px 0;
+  min-height: 76px;
+}
+.logo {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  letter-spacing: -0.03em;
+}
+.logo .hole {
+  width: 0.56em;
+  height: 0.56em;
+  margin: 0 0.04em;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+.top nav {
+  display: flex;
+  gap: 20px;
+}
+.top nav a {
+  text-decoration: none;
+  padding: 4px 0;
+  border-bottom: 3px solid transparent;
+}
+.top nav a[aria-current] {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+.owl {
+  width: 96px;
+  height: 96px;
+  margin: -8px 0 -28px auto;
+}
+/* Sheet: 6 frames per row. Rows: idle, head tilt, walk, hop, fly. */
+.owl[class*=" "] {
+  background: url("owl.png") 0 var(--row, 0%) / 600% 500%;
+}
+.owl.walking {
+  --row: 50%;
+}
+.owl.happy {
+  --row: 75%;
+}
+.owl.flying {
+  --row: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .owl[class*=" "] {
+    animation: frames 0.9s steps(6, jump-none) 4;
+  }
+  .box .hole i {
+    animation: blink 6s step-end infinite;
+  }
+}
+@keyframes frames {
+  to {
+    background-position-x: 100%;
+  }
+}
+@keyframes blink {
+  94% {
+    background-position-x: -238px;
+  }
+  97% {
+    background-position-x: -24px;
+  }
+}
+
+main {
+  padding: 20px 32px;
+}
+.lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+h1 {
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+h2 small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.filter {
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.filter button::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 7px;
+  background: var(--paint, var(--wood));
+}
+.filter .all::before {
+  display: none;
+}
+.filter button:hover {
+  background: var(--board);
+}
+.filter button[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 36px;
+}
+
+/* A painted board wall that the boxes hang on. */
+.wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(204px, 1fr));
+  gap: 26px 24px;
+  padding: 24px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--board) 0 45px,
+    var(--seam) 45px 47px
+  );
+}
+.box {
+  --face: var(--paint, var(--wood));
+  position: relative;
+  isolation: isolate;
+  color: #fff;
+  padding: 46px 14px 12px;
+  min-width: 0;
+}
+.box::before,
+.box::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: var(--face);
+}
+.box::before {
+  inset: 0;
+  clip-path: polygon(0 36px, 50% 6px, 100% 36px, 100% 100%, 0 100%);
+}
+.box::after {
+  inset: -4px -8px auto;
+  height: 50px;
+  background: color-mix(in srgb, var(--face) 55%, #000);
+  clip-path: polygon(50% 0, 100% 36px, 100% 46px, 50% 11px, 0 46px, 0 36px);
+}
+/* At night the paint steps back, so the lit holes carry the screen. */
+:root[data-mode="night"] .box:not(.bare) {
+  --face: color-mix(in srgb, var(--paint) 80%, #000);
+}
+:root[data-mode="night"] .box.idle:not(.bare) {
+  --face: color-mix(in srgb, var(--paint) 60%, #000);
+}
+.box.bare {
+  color: #2a2118;
+}
+.box.bare::before {
+  background:
+    repeating-linear-gradient(
+      91deg,
+      transparent 0 9px,
+      rgb(60 35 10 / 0.13) 9px 10px,
+      transparent 10px 23px
+    ),
+    var(--wood);
+}
+.box > .hole {
+  display: flex;
+  font-size: 58px;
+  margin: 0 auto 8px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--face) 70%, #000);
+}
+.box.running > .hole,
+.box.waiting > .hole {
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--face) 70%, #000),
+    0 0 26px rgb(255 197 69 / 0.55);
+}
+.box .hole i {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: url("owl.png") -24px -16px / 642px 535px;
+}
+.box .hole b {
+  font-size: 34px;
+  color: var(--dark);
+}
+.box p,
+.box h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.state {
+  text-align: center;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.state span {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.waiting .state {
+  background: var(--lamp);
+  color: #2a2118;
+  padding: 1px 6px;
+}
+.box h3 {
+  font-size: 19px;
+  line-height: 1.2;
+}
+.branch {
+  margin-top: 6px;
+}
+.branch,
+.path,
+.facts,
+.client {
+  font-size: 13px;
+}
+.facts {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid;
+  font-weight: 600;
+}
+.assign select {
+  font: inherit;
+  width: 100%;
+  padding: 0;
+  font-size: 13px;
+  color: #2a2118;
+  background: #f3e6d0;
+  border: 1px solid #2a2118;
+  border-radius: 3px;
+}
+section details {
+  margin-top: 14px;
+}
+summary {
+  cursor: pointer;
+}
+section details .wall {
+  margin-top: 12px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0 12px 12px;
+  border-left: 6px solid var(--paint);
+  margin-bottom: 10px;
+}
+.item > .hole {
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  background: none;
+  border: 2px solid var(--muted);
+}
+.item.unread > .hole {
+  border-color: var(--ink);
+  background: var(--lamp);
+}
+.kind {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.kind time {
+  margin-left: auto;
+}
+.item a {
+  font-size: 16px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.unread a {
+  font-weight: 700;
+}
+.quote {
+  margin: 3px 0;
+}
+.tag {
+  font-size: 13px;
+  color: var(--muted);
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0;
+  white-space: nowrap;
+}
+.divider::after {
+  content: "";
+  flex: 1;
+  border-top: 2px solid var(--seam);
+}
+:root[data-mode="night"] .divider::after {
+  border-color: #2f4744;
+}
+.none {
+  color: var(--muted);
+  max-width: 45ch;
+}
+
+.first {
+  grid-template-columns: 204px minmax(0, 40ch);
+  align-items: center;
+  gap: 40px;
+  padding: 48px;
+}
+.first .box {
+  min-height: 230px;
+  text-align: center;
+}
+.first > div > h3 {
+  font-size: 24px;
+}
+.first .box h3 {
+  font-size: 17px;
+  margin-top: 12px;
+}
+.button {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 8px 16px;
+  background: var(--ink);
+  color: var(--page);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 4px;
+}
+
+@media (max-width: 1000px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .columns section:last-child {
+    grid-row: 1;
+  }
+}

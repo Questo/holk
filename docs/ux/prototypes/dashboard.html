@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Holk: Dashboard</title>
+    <link rel="stylesheet" href="common.css" />
+    <link rel="stylesheet" href="nesting-box.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="logo" href="dashboard.html" aria-label="Holk, dashboard">h<span class="hole"></span>lk</a>
+      <nav aria-label="Main">
+        <a href="dashboard.html" aria-current="page">Dashboard</a>
+        <a href="settings.html">Clients &amp; projects</a>
+      </nav>
+      <div id="owl" class="owl"></div>
+    </header>
+    <main>
+      <div class="lead">
+        <h1 id="summary">Dashboard</h1>
+        <fieldset id="filter" class="filter" aria-label="Show client"></fieldset>
+      </div>
+      <div class="columns">
+        <section aria-labelledby="sessions-title">
+          <h2 id="sessions-title">Live sessions <small>Costs are estimates</small></h2>
+          <div id="sessions"></div>
+        </section>
+        <section aria-labelledby="attention-title">
+          <h2 id="attention-title">Needs attention</h2>
+          <div id="attention"></div>
+        </section>
+      </div>
+    </main>
+    <footer id="bar" class="bar"></footer>
+    <script src="data.js"></script>
+    <script src="common.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
