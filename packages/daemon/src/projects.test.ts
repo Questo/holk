@@ -1,15 +1,25 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   createProjectMapper,
   createRootSaver,
@@ -22,18 +32,43 @@ if (!hasGit) console.warn("skipped: git not found, worktree tests need git");
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "holk-projects-")));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+function git(cwd: string, ...a: string[]) {
+  execFileSync("git", ["-C", cwd, ...a], {
+    stdio: "ignore",
+    env: {
+      // Inherited GIT_DIR or GIT_INDEX_FILE would target the real repository.
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+      ),
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  });
+}
+const commit = (cwd: string) =>
+  git(
+    cwd,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "--allow-empty",
+    "-q",
+    "-m",
+    "i",
+  );
+
 function makeRepoWithWorktree() {
   const base = mkdtempSync(join(dir, "w-"));
   const repo = join(base, "repo");
   const wt = join(base, "wt");
   mkdirSync(repo);
-  const git = (...a: string[]) =>
-    execFileSync("git", ["-C", repo, ...a], { stdio: "ignore" });
-  git("init", "-q");
+  git(repo, "init", "-q");
   writeFileSync(join(repo, "f"), "x");
-  git("add", "f");
-  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "i");
-  git("worktree", "add", "-q", wt);
+  git(repo, "add", "f");
+  commit(repo);
+  git(repo, "worktree", "add", "-q", wt);
   return { repo, wt };
 }
 
@@ -45,6 +80,50 @@ const config = {
   ],
 };
 const none = () => null;
+
+// mainRepoRoot runs git without GIT_CONFIG_GLOBAL, so move the user's config away.
+beforeEach(() => {
+  const home = join(dir, "home");
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("XDG_CONFIG_HOME", home);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("test setup", () => {
+  it("runs with HOME and XDG_CONFIG_HOME in a temp folder", () => {
+    expect(process.env.HOME?.startsWith(dir)).toBe(true);
+    expect(process.env.XDG_CONFIG_HOME?.startsWith(dir)).toBe(true);
+  });
+
+  it.skipIf(!hasGit)(
+    "builds the test repo despite an inherited GIT_DIR",
+    () => {
+      const gitDir = mkdtempSync(join(dir, "gitdir-"));
+      vi.stubEnv("GIT_DIR", gitDir);
+      let repo = "";
+      expect(() => {
+        repo = makeRepoWithWorktree().repo;
+      }).not.toThrow();
+      expect(existsSync(join(repo, ".git"))).toBe(true);
+      expect(readdirSync(gitDir)).toEqual([]);
+    },
+  );
+
+  it.skipIf(!hasGit)(
+    "builds the test repo without the user's git config",
+    () => {
+      const home = mkdtempSync(join(dir, "home-"));
+      writeFileSync(
+        join(home, ".gitconfig"),
+        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
+      );
+      vi.stubEnv("HOME", home);
+      expect(makeRepoWithWorktree).not.toThrow();
+    },
+  );
+});
 
 describe("mainRepoRoot", () => {
   it("gives null for a missing folder and never throws", async () => {
@@ -64,6 +143,11 @@ describe("mainRepoRoot", () => {
 });
 
 describe("mainRepoRoot edge cases", () => {
+  it.skipIf(!hasGit)("gives the folder of a bare repository", async () => {
+    const bare = join(mkdtempSync(join(dir, "bare-")), "r.git");
+    git(dir, "init", "-q", "--bare", bare);
+    expect(await mainRepoRoot(bare)).toBe(bare);
+  });
   it.skipIf(!hasGit)("ignores inherited GIT_ variables", async () => {
     const a = makeRepoWithWorktree().repo;
     const b = makeRepoWithWorktree().repo;
@@ -73,6 +157,14 @@ describe("mainRepoRoot edge cases", () => {
     } finally {
       delete process.env.GIT_DIR;
     }
+  });
+  // git prints an empty path for a repository at the filesystem root.
+  it("gives / when git prints an empty worktree path", async () => {
+    const bin = mkdtempSync(join(dir, "bin-"));
+    writeFileSync(join(bin, "git"), "#!/bin/sh\necho 'worktree '\n");
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    expect(await mainRepoRoot(dir)).toBe("/");
   });
   it("gives null for an empty or relative path", async () => {
     expect(await mainRepoRoot("")).toBeNull();
