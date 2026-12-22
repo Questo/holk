@@ -42,10 +42,12 @@ ADRs or the SPEC.
   test lines separately. Put both numbers and the total in "Size".
 - For daemon work, expect test lines at about 5 to 10 times the source lines, unless you have
   a reason to expect less.
-- Split an issue with an estimate above 400 lines. Each part must be deliverable and testable
-  alone. State the order with "Depends on #x" in "Blocked by". `tier.yml` marks a pull request
-  above 400 lines `tier:high`, and large diffs cost much more to ship.
-- If an issue cannot go below 400 lines, say why in "Notes".
+- Split an issue with more than 150 estimated source lines. Test lines do not count toward
+  this limit, because each split adds a full ship run. Each part must be deliverable and
+  testable alone. State the order with "Depends on #x" in "Blocked by".
+- `tier.yml` still marks a pull request above 400 changed lines `tier:high`. That is expected
+  for daemon work with its tests.
+- If an issue cannot go below 150 source lines, say why in "Notes".
 - Keep work on a risk path (`.github/risk-paths.txt`) apart from other work, when each part
   still makes sense alone. Fill "Risk paths" in each issue. A risk path means `tier:high`.
 - Do not split only to beat the limit. Each issue still meets the rules above: one package,
