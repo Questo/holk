@@ -1,5 +1,6 @@
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -9,7 +10,8 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  writeSync,
+  statSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -247,9 +249,13 @@ export function updateConfig(
     mkdirSync(dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}.tmp`;
     try {
-      const fd = openSync(tmp, "w");
+      const old = statSync(target, { throwIfNoEntry: false });
+      const mode = old && old.mode & 0o777;
+      const fd = openSync(tmp, "w", mode);
       try {
-        writeSync(fd, `${JSON.stringify(next, null, 2)}\n`);
+        // open() applies the umask and keeps the mode of a leftover temp file.
+        if (mode !== undefined) fchmodSync(fd, mode);
+        writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`);
         fsyncSync(fd); // so a crash cannot leave an empty file after the rename
       } finally {
         closeSync(fd);

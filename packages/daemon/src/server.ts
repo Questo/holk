@@ -4,8 +4,10 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isAbsolute, normalize } from "node:path";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
-import type { Config } from "./config.js";
+import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
+import { type Config, ConfigInvalidError } from "./config.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
 import { sessionRows } from "./sessions.js";
@@ -31,6 +33,8 @@ export type ServerOptions = {
   onHook: (event: HolkEvent) => void;
   /** Runs after the 204 is sent. */
   onHookSent: (cwd: string) => void;
+  /** Adds a path rule and resolves with the stored path. */
+  onAssign: (path: string, projectId: string) => Promise<string>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
 };
@@ -122,10 +126,33 @@ function parseHook(
   return { kind: kind as HookKind, sessionId, cwd };
 }
 
+function parseAssign(
+  body: string,
+): { path: string; projectId: string } | string {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    return "Body is not valid JSON";
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    return "Body must be an object";
+  }
+  const { path, projectId } = v as Record<string, unknown>;
+  if (typeof path !== "string" || !isAbsolute(path)) {
+    return "path must be a non-empty absolute path";
+  }
+  if (typeof projectId !== "string" || projectId === "") {
+    return "projectId must be a non-empty string";
+  }
+  // Session paths are normal, so a rule with ".", ".." or "//" never matches.
+  return { path: normalize(path), projectId };
+}
+
 export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
-  const { port, version, onShutdown, log, onHook, onHookSent } = opts;
+  const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
   const { store, getConfig, now = Date.now } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
@@ -162,6 +189,32 @@ export function startServer(
       }
     });
     res.writeHead(204).end();
+  }
+
+  async function handleAssign(req: IncomingMessage, res: ServerResponse) {
+    const body = await readBody(req, MAX_BODY);
+    if (body === null) {
+      res.setHeader("connection", "close");
+      return json(res, 413, { error: "Body too large" });
+    }
+    const v = parseAssign(body);
+    if (typeof v === "string") return json(res, 400, { error: v });
+    try {
+      const path = await onAssign(v.path, v.projectId);
+      return json(res, 200, { path, projectId: v.projectId });
+    } catch (err) {
+      if (err instanceof UnknownProjectError) {
+        return json(res, 400, { error: err.message });
+      }
+      if (
+        err instanceof DuplicateRuleError ||
+        err instanceof ConfigInvalidError
+      ) {
+        return json(res, 409, { error: err.message });
+      }
+      log.error(`assign failed: ${msg(err)}`);
+      return json(res, 500, { error: "Internal error" });
+    }
   }
 
   /** Runs one read route. A throw gives 500. */
@@ -241,6 +294,12 @@ export function startServer(
         return json(res, 405, { error: "Method not allowed" });
       }
       return void handleHook(req, res);
+    }
+    if (path === "/api/assign") {
+      if (req.method !== "POST") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      return void handleAssign(req, res);
     }
     if (path === "/api/usage") {
       if (req.method !== "GET") {

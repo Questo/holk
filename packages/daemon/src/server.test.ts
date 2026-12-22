@@ -13,7 +13,12 @@ import { openStore, type Store } from "./store.js";
 const quiet = createLogger("error", () => {});
 // Options that only /api/usage reads.
 const noUsage = { store: {} as Store, getConfig: () => ({}) as Config };
-const noHook = { onHook: () => {}, onHookSent: () => {}, ...noUsage };
+const noHook = {
+  onHook: () => {},
+  onHookSent: () => {},
+  onAssign: async () => "",
+  ...noUsage,
+};
 
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (orig) => {
@@ -309,6 +314,7 @@ describe("POST /api/hook", () => {
         ...noUsage,
         onHook,
         onHookSent,
+        onAssign: noHook.onAssign,
       }),
     );
     const post = (body: string, headers: Record<string, string> = {}) =>
@@ -1003,5 +1009,33 @@ describe("GET /api/sessions", () => {
     expect((await sessions()).map((s) => s.id)).toEqual(["s1"]);
     clock.now = 5000;
     expect(await sessions()).toEqual([]);
+  });
+});
+
+describe("POST /api/assign", () => {
+  it.each([
+    ["/w//a", "/w/a"],
+    ["/w/./a", "/w/a"],
+    ["/w/b/../a", "/w/a"],
+    ["//", "/"],
+  ])("normalizes the path %s", async (path, normalized) => {
+    const port = await freePort();
+    const onAssign = vi.fn(async (p: string, _projectId: string) => p);
+    open.push(
+      await startServer({
+        port,
+        version: "1",
+        onShutdown: () => {},
+        log: quiet,
+        ...noHook,
+        onAssign,
+      }),
+    );
+    const res = await fetch(`http://127.0.0.1:${port}/api/assign`, {
+      method: "POST",
+      body: JSON.stringify({ path, projectId: "p1" }),
+    });
+    expect(await res.json()).toEqual({ path: normalized, projectId: "p1" });
+    expect(onAssign).toHaveBeenCalledWith(normalized, "p1");
   });
 });

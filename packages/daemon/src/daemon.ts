@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { assignPath } from "./assign.js";
 import { loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
@@ -25,7 +26,7 @@ export type Daemon = {
 };
 
 export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
-  const config = loadConfig(o.configPath);
+  let config = loadConfig(o.configPath);
   const log = createLogger(config.logLevel, o.logWrite);
   const store = openStore(o.dbPath);
   let server: Awaited<ReturnType<typeof startServer>>;
@@ -34,7 +35,8 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
   let inFlight: Promise<void> | undefined;
   let closing = false;
-  const lookups = new Set<Promise<void>>();
+  // Work that uses the store after its request or response. Shutdown waits for it.
+  const pending = new Set<Promise<unknown>>();
   const tick = () => {
     if (closing || inFlight) return;
     inFlight = scanLogs(logsDir, store, log, saveRoot, () => closing)
@@ -53,7 +55,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           clearInterval(timer);
           await server?.close();
           await inFlight;
-          await Promise.allSettled(lookups);
+          await Promise.allSettled(pending);
           store.close();
           log.info("stopped");
         } catch (e) {
@@ -74,10 +76,19 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       onHookSent: (cwd) => {
         const p = saveRoot(cwd)
           .catch(() => {})
-          .finally(() => lookups.delete(p));
-        lookups.add(p);
+          .finally(() => pending.delete(p));
+        pending.add(p);
       },
       onShutdown: () => void stop().catch(() => {}),
+      onAssign: (path, projectId) => {
+        const p = assignPath(o.configPath, store, path, projectId).then((r) => {
+          // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
+          config = r.config;
+          return r.path;
+        });
+        pending.add(p);
+        return p.finally(() => pending.delete(p));
+      },
     });
   } catch (e) {
     store.close();
