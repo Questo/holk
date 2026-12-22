@@ -223,6 +223,9 @@ Retention: keep all data in version 1.
 - **Ticket mapping**: a regex on the branch name, per message, so a branch switch
   inside a session is counted right. The client holds the default regex. A project
   can override it.
+  One match may take at most 100 ms. If a match takes longer, the daemon stops using
+  that regex until it restarts, logs one warning that names the client or project, and
+  gives "no ticket" for its branches. A slow regex must never block the daemon.
 - **Unassigned**: a session with no matching path goes to an "Unassigned" bucket.
   One action (`POST /api/assign`) assigns it to an existing project and saves a path
   rule. The rule applies at once, also to old data.
@@ -286,6 +289,8 @@ project, with back-off on errors and rate limits.
   `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
   `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path`,
   `connectionId`, `repo`).
+- `ticketRegex` is a JavaScript regular expression. The start-up check only tests that
+  it compiles. The time limit in section 7 covers slow patterns.
 - The daemon validates the file with its own checks and uses no schema library.
 - Setting `mascot`: on or off (the owl). Default: on.
 
