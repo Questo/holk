@@ -56,6 +56,7 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   configDir: join(dir, "config"),
   dataDir: join(dir, "data"),
   version: "1.2.3",
+  webDir: join(dir, "web"),
   out: (s) => out.push(s),
   err: (s) => err.push(s),
   signal,
@@ -95,6 +96,8 @@ beforeEach(async () => {
   statusAtTrayStart = undefined;
   port = await freePort();
   writeConfig(JSON.stringify({ port }));
+  mkdirSync(join(dir, "web"));
+  writeFileSync(join(dir, "web", "clients.html"), "the web app");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -150,6 +153,16 @@ describe("start", () => {
     await expect(
       fetch(`http://127.0.0.1:${port}/api/status`),
     ).rejects.toThrow();
+  });
+
+  it("serves the files of webDir", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    const res = await fetch(`http://127.0.0.1:${port}/clients.html`);
+    expect(await res.text()).toBe("the web app");
+    ac.abort();
+    expect(await p).toBe(0);
   });
 
   it("exits 0 when stopped through the API", async () => {

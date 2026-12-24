@@ -11,7 +11,8 @@
   },
   "files": [
     "dist/holk.js",
-    "dist/hook.js"
+    "dist/hook.js",
+    "dist/web"
   ],
   "engines": {
     "node": ">=24.15.0"
