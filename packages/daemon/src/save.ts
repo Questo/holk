@@ -182,6 +182,7 @@ async function save(
   const roots = await lookUp(configFile, store, project);
   const found: Root[] = [];
   const change = (config: Config) => {
+    found.length = 0;
     if (mascot !== undefined) config.mascot = mascot as boolean;
     if (client) putClient(config, client as unknown as Client);
     if (project) {
