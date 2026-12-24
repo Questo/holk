@@ -51,20 +51,57 @@ const MENU_PROPERTIES = new Map([
   ["IconThemePath", variant("as", [])],
 ]);
 
-// The replies of a menu with a root and no items.
-const MENU = new Map<string, DbusResult>([
-  ["GetLayout", { signature: "u(ia{sv}av)", body: [1, [0, [], []]] }],
-  ["GetGroupProperties", { signature: "a(ia{sv})", body: [[]] }],
-  ["AboutToShow", { signature: "b", body: [false] }],
-  ["AboutToShowGroup", { signature: "aiai", body: [[], []] }],
-  ["Event", {}],
-  ["EventGroup", { signature: "ai", body: [[]] }],
-]);
-
 export interface TrayOptions {
   warn: (message: string) => void;
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
+  items?: { label: string; onClick: () => unknown }[];
+}
+
+// The com.canonical.dbusmenu replies of a root with one level of items.
+function dbusmenu({ items = [], warn }: TrayOptions) {
+  // Item ids start at 1: the root is 0. A single "_" would mark a mnemonic.
+  const entries = items.map(({ label }, i): [number, Map<string, Variant>] => [
+    i + 1,
+    new Map([["label", variant("s", label.replaceAll("_", "__"))]]),
+  ]);
+  const children = entries.map(([id, props]) =>
+    variant("(ia{sv}av)", [id, props, []]),
+  );
+  const replies = new Map<string, DbusResult>([
+    ["GetLayout", { signature: "u(ia{sv}av)", body: [1, [0, [], children]] }],
+    ["AboutToShow", { signature: "b", body: [false] }],
+    ["AboutToShowGroup", { signature: "aiai", body: [[], []] }],
+  ]);
+  const event = ([id, type]: unknown[]) => {
+    const item = items[(id as number) - 1];
+    if (!item || type !== "clicked") return;
+    // Later, so that the reply is sent even if onClick stops the tray.
+    void Promise.resolve()
+      .then(() => item.onClick())
+      .catch((error) => warn(`tray: menu item failed: ${error}`));
+  };
+  return (call: DbusMessage): DbusResult | undefined => {
+    if (call.member === "Event") {
+      event(call.body);
+      return {};
+    }
+    if (call.member === "EventGroup") {
+      const events = call.body[0] as unknown[][];
+      for (const one of events) event(one);
+      const unknown = events
+        .map(([id]) => id as number)
+        .filter((id) => id !== 0 && !items[id - 1]);
+      return { signature: "ai", body: [unknown] };
+    }
+    if (call.member === "GetGroupProperties") {
+      // No ids means all of them.
+      const ids = call.body[0] as number[];
+      const wanted = entries.filter(([id]) => !ids.length || ids.includes(id));
+      return { signature: "a(ia{sv})", body: [wanted] };
+    }
+    return replies.get(call.member as string);
+  };
 }
 
 export function startTray(o: TrayOptions): () => void {
@@ -73,11 +110,12 @@ export function startTray(o: TrayOptions): () => void {
     return () => {};
   }
   const item = itemProperties();
+  const menu = dbusmenu(o);
   const onCall = (call: DbusMessage) => {
     if (call.path === ITEM_PATH) return properties(call, item);
     if (call.path !== MENU_PATH) return;
     if (call.interface === "com.canonical.dbusmenu") {
-      return MENU.get(call.member as string);
+      return menu(call);
     }
     return properties(call, MENU_PROPERTIES);
   };

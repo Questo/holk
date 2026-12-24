@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectDbus, type DbusConnection } from "./dbus-connection.js";
 import type { DbusMessage, Variant } from "./dbus-message.js";
-import { startTray } from "./index.js";
+import { startTray, type TrayOptions } from "./index.js";
 
 const missing = spawnSync("dbus-daemon", ["--version"]).error !== undefined;
 const WATCHER = "org.kde.StatusNotifierWatcher";
@@ -85,16 +85,16 @@ describe.skipIf(missing)("startTray on a private dbus-daemon", () => {
     };
   }
 
-  function start() {
-    const stop = startTray({ warn, env, platform: "linux" });
+  function start(items?: TrayOptions["items"]) {
+    const stop = startTray({ warn, env, platform: "linux", items });
     stops.push(stop);
     return stop;
   }
 
   // Starts the tray and returns a way to call the item it registers.
-  async function registered() {
+  async function registered(menu?: TrayOptions["items"]) {
     const { items, connection } = await watcher();
-    start();
+    start(menu);
     await vi.waitFor(() => expect(items).toHaveLength(1));
     return (
       path: string,
@@ -182,6 +182,123 @@ describe.skipIf(missing)("startTray on a private dbus-daemon", () => {
       Status: "normal",
       IconThemePath: [],
     });
+  });
+
+  const onMenu = async (menu: TrayOptions["items"]) => {
+    const call = await registered(menu);
+    return (member: string, signature: string, body: unknown[]) =>
+      call("/MenuBar", "com.canonical.dbusmenu", member, signature, body);
+  };
+
+  it("shows the item labels in the given order", async () => {
+    const onClick = () => {};
+    const on = await onMenu([
+      { label: "Open dashboard", onClick },
+      // One underscore would mark a mnemonic and not show.
+      { label: "Quit_now", onClick },
+    ]);
+    const label = (value: string) => [["label", { signature: "s", value }]];
+    const child = (id: number, text: string) => ({
+      signature: "(ia{sv}av)",
+      value: [id, label(text), []],
+    });
+    await expect(on("GetLayout", "iias", [0, -1, []])).resolves.toEqual([
+      1,
+      [0, [], [child(1, "Open dashboard"), child(2, "Quit__now")]],
+    ]);
+    await expect(on("GetGroupProperties", "aias", [[], []])).resolves.toEqual([
+      [
+        [1, label("Open dashboard")],
+        [2, label("Quit__now")],
+      ],
+    ]);
+    await expect(on("GetGroupProperties", "aias", [[2], []])).resolves.toEqual([
+      [[2, label("Quit__now")]],
+    ]);
+  });
+
+  const clicked = (id: number, event = "clicked") => [
+    id,
+    event,
+    { signature: "i", value: 0 },
+    0,
+  ];
+
+  it("calls onClick once for a clicked event, also in a group", async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const on = await onMenu([
+      { label: "a", onClick: first },
+      { label: "b", onClick: second },
+    ]);
+    await on("Event", "isvu", clicked(2));
+    expect(second).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
+    await expect(on("EventGroup", "a(isvu)", [[clicked(1)]])).resolves.toEqual([
+      [],
+    ]);
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  it("answers the Event call when onClick stops the tray", async () => {
+    let stop = () => {};
+    const { items, connection } = await watcher();
+    stop = start([{ label: "Quit", onClick: () => stop() }]);
+    await vi.waitFor(() => expect(items).toHaveLength(1));
+    await expect(
+      connection.call({
+        destination: items[0],
+        path: "/MenuBar",
+        interface: "com.canonical.dbusmenu",
+        member: "Event",
+        signature: "isvu",
+        body: clicked(1),
+      }),
+    ).resolves.toEqual([]);
+    await vi.waitFor(async () =>
+      expect(await hasOwner(connection, items[0] as string)).toBe(false),
+    );
+  });
+
+  it("ignores an unknown item id and another event type", async () => {
+    const onClick = vi.fn();
+    const on = await onMenu([{ label: "a", onClick }]);
+    await on("Event", "isvu", clicked(1, "hovered"));
+    await on("Event", "isvu", clicked(0));
+    await on("Event", "isvu", clicked(2));
+    // The group reply lists the ids that the menu does not have.
+    await expect(
+      on("EventGroup", "a(isvu)", [
+        [clicked(1, "opened"), clicked(0, "opened"), clicked(2), clicked(-1)],
+      ]),
+    ).resolves.toEqual([[2, -1]]);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns when onClick throws or rejects and keeps working", async () => {
+    const works = vi.fn();
+    const on = await onMenu([
+      {
+        label: "throws",
+        onClick: () => {
+          throw new Error("thrown");
+        },
+      },
+      { label: "rejects", onClick: () => Promise.reject(new Error("refused")) },
+      { label: "works", onClick: works },
+    ]);
+    await expect(on("Event", "isvu", clicked(1))).resolves.toEqual([]);
+    await expect(on("Event", "isvu", clicked(2))).resolves.toEqual([]);
+    await on("Event", "isvu", clicked(3));
+    await vi.waitFor(() =>
+      expect(warn.mock.calls).toEqual([
+        ["tray: menu item failed: Error: thrown"],
+        ["tray: menu item failed: Error: refused"],
+      ]),
+    );
+    expect(works).toHaveBeenCalledOnce();
   });
 
   it("registers again when the watcher comes back", async () => {
