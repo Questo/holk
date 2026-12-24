@@ -72,7 +72,11 @@ export function rangeStart(days: Days, now: number): number {
   return date.getTime();
 }
 
-export function assignList(config: Config, path: string): Html {
+export function assignList(
+  config: Config,
+  path: string,
+  disabled = false,
+): Html {
   if (!config.projects.length)
     return html`<a class="link" href="clients.html#add">Add your first project</a>`;
   const groups = config.clients.map((c) => {
@@ -82,5 +86,5 @@ export function assignList(config: Config, path: string): Html {
       html`<optgroup label="${c.name}">${projects.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</optgroup>`
     );
   });
-  return html`<select name="assign:${path}" aria-label="Assign ${path} to a project"><option value="">Assign to project</option>${groups}</select>`;
+  return html`<select name="assign:${path}"${disabled && html` disabled`} aria-label="Assign ${path} to a project"><option value="">Assign to project</option>${groups}</select>`;
 }
