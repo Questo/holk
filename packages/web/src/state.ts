@@ -4,7 +4,7 @@ import type { Session } from "./api.js";
 import type { LooseFolder } from "./screen.js";
 
 export type Route = {
-  screen: "list" | "add" | "project" | "client";
+  screen: "list" | "add" | "project" | "client" | "edit";
   arg: string;
 };
 
@@ -15,7 +15,11 @@ export function parseRoute(hash: string): Route {
   if (hash === "#add") return { screen: "add", arg: "" };
   const at = hash.indexOf("=");
   const screen = hash.slice(1, at);
-  if (at < 0 || (screen !== "project" && screen !== "client")) return LIST;
+  if (
+    at < 0 ||
+    (screen !== "project" && screen !== "client" && screen !== "edit")
+  )
+    return LIST;
   try {
     const arg = decodeURIComponent(hash.slice(at + 1));
     return arg ? { screen, arg } : LIST;
@@ -27,6 +31,7 @@ export function parseRoute(hash: string): Route {
 /** The row a form was opened from, or "". */
 export function routeRow({ screen, arg }: Route): string {
   if (screen === "client") return `client:${arg.split(":")[0]}`;
+  if (screen === "edit") return `project:${arg}`;
   return screen === "project" ? `folder:${arg}` : "";
 }
 
