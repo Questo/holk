@@ -4,7 +4,9 @@ import { DuplicateRuleError, key, resolveRoot } from "./assign.js";
 import {
   type Client,
   type Config,
+  ConfigChangeError,
   isObj,
+  loadConfig,
   type Project,
   updateConfig,
 } from "./config.js";
@@ -141,13 +143,21 @@ function checkDuplicatePaths(config: Config): void {
 
 type Root = Awaited<ReturnType<typeof resolveRoot>>;
 
-/** Looks up each posted path before the write, because the change cannot wait. */
-async function lookUp(store: Pick<Store, "getRoot">, project: unknown) {
+const savedPaths = (config: Config) =>
+  new Set(config.projects.flatMap((p) => p.paths?.map((r) => r.path) ?? []));
+
+/** Looks up each new path before the write, because the change cannot wait. */
+async function lookUp(
+  configFile: string,
+  store: Pick<Store, "getRoot">,
+  project: unknown,
+) {
   const roots = new Map<string, Root>();
-  // shortcut: one git call per posted path, saved ones too; skip those if a save gets slow.
+  if (project === undefined) return roots;
+  const saved = savedPaths(loadConfig(configFile));
   for (const r of items(field(project, "paths"))) {
     const raw = field(r, "path");
-    if (typeof raw !== "string") continue;
+    if (typeof raw !== "string" || saved.has(raw)) continue;
     const full = raw.replace(/^~(?=\/|$)/, () => homedir());
     // A relative path is an error only if it is not a saved one.
     if (isAbsolute(full)) {
@@ -157,32 +167,52 @@ async function lookUp(store: Pick<Store, "getRoot">, project: unknown) {
   return roots;
 }
 
-export async function saveConfig(
+async function save(
   configFile: string,
   store: Pick<Store, "getRoot" | "setRoot">,
   { mascot, client, project }: SaveBody,
 ): Promise<Config> {
-  const roots = await lookUp(store, project);
-  return updateConfig(configFile, (config) => {
+  const roots = await lookUp(configFile, store, project);
+  const found: Root[] = [];
+  const next = await updateConfig(configFile, (config) => {
     if (mascot !== undefined) config.mascot = mascot as boolean;
     if (client) putClient(config, client as unknown as Client);
     if (project) {
-      const saved = new Set(
-        config.projects.flatMap((p) => p.paths?.map((r) => r.path) ?? []),
-      );
+      const saved = savedPaths(config);
       const paths = each(project.paths, (r) => {
         const raw = field(r, "path");
         if (typeof raw !== "string" || saved.has(raw)) return r;
         const root = roots.get(raw);
         if (!root) throw new BadFieldError("path must be an absolute path");
-        if (root.gitRoot) store.setRoot(root.clean, root.gitRoot);
+        found.push(root);
         return { ...(r as object), path: root.path };
       });
       const entry = { ...project, paths } as unknown as Project;
       checkConnectionIds(config, entry);
       upsert(config.projects, entry);
-      checkDuplicatePaths(config);
     }
+    checkDuplicatePaths(config);
     return config;
+  }).catch((e) => {
+    if (!(e instanceof ConfigChangeError)) throw e;
+    // The file was valid, so the posted entry is not. Do not blame the file.
+    const problem = e.message
+      .replace(`Invalid config ${configFile}: `, "")
+      .replace(/^(client|project)s\[\d+\]/, "$1");
+    throw new BadFieldError(`Invalid entry: ${problem}`);
   });
+  // Only now, so a rejected save leaves no path root behind.
+  for (const { clean, gitRoot } of found) {
+    if (gitRoot) store.setRoot(clean, gitRoot);
+  }
+  return next;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Saves run one at a time in call order, so a slow lookup cannot overwrite a newer save. */
+export function saveConfig(...args: Parameters<typeof save>): Promise<Config> {
+  const run = queue.then(() => save(...args));
+  queue = run.catch(() => {});
+  return run;
 }

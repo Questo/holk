@@ -7,11 +7,7 @@ import type { AddressInfo } from "node:net";
 import { isAbsolute, normalize } from "node:path";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
 import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
-import {
-  type Config,
-  ConfigChangeError,
-  ConfigInvalidError,
-} from "./config.js";
+import { type Config, ConfigInvalidError } from "./config.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
 import {
@@ -281,8 +277,7 @@ export function startServer(
       await onSave(parseSave(body));
       res.writeHead(204).end();
     } catch (err) {
-      // ConfigChangeError: the file was valid, so the posted entry is not.
-      if (err instanceof BadFieldError || err instanceof ConfigChangeError) {
+      if (err instanceof BadFieldError) {
         return json(res, 400, { error: err.message });
       }
       if (
