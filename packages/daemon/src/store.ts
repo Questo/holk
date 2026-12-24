@@ -9,6 +9,8 @@ export type SessionFact = {
 
 export type Store = {
   append(event: HolkEvent): void;
+  appendAll(events: HolkEvent[]): void;
+  newestPrTime(repo: string): number | null;
   count(where?: string): number;
   getOffset(path: string): number;
   setOffset(path: string, offset: number): void;
@@ -151,20 +153,40 @@ export function openStore(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(dedup_key) DO NOTHING`,
     ));
+  const append = (e: HolkEvent) => {
+    // An empty-string key is stored as NULL (SPEC 6).
+    prepare().run(
+      e.time,
+      e.kind,
+      e.itemId,
+      e.path,
+      e.repo,
+      e.branch,
+      JSON.stringify(e.payload),
+      e.dedupKey || null,
+    );
+  };
   return {
-    append(e) {
-      // An empty-string key is stored as NULL (SPEC 6).
-      prepare().run(
-        e.time,
-        e.kind,
-        e.itemId,
-        e.path,
-        e.repo,
-        e.branch,
-        JSON.stringify(e.payload),
-        e.dedupKey || null,
-      );
+    append,
+    appendAll(events) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        events.forEach(append);
+        db.exec("COMMIT");
+      } catch (e) {
+        // Some errors (disk full) already rolled back; keep the original error.
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw e;
+      }
     },
+    newestPrTime: (repo) =>
+      (
+        db
+          .prepare(
+            "SELECT MAX(time) AS t FROM events WHERE kind GLOB 'pr.*' AND repo = ?",
+          )
+          .get(repo) as { t: number | null }
+      ).t,
     count(where) {
       const sql = `SELECT COUNT(*) AS n FROM events${where ? ` WHERE ${where}` : ""}`;
       return (db.prepare(sql).get() as { n: number }).n;
