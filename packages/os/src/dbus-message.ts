@@ -31,9 +31,10 @@ const FIELDS = [
   ["signature", "g"],
 ] as const;
 
-// Maximums from the specification; the depth is its limit for all containers.
-const MAX_ARRAY = 2 ** 26;
-const MAX_MESSAGE = 2 ** 27;
+// Far below the specification's 128 MiB: a byte array decodes to one element per
+// byte, and the tray only receives small messages.
+const MAX_MESSAGE = 2 ** 20;
+// The specification's limit for all containers.
 const MAX_DEPTH = 64;
 
 // Byte order, type, flags, version, body length, serial, header fields.
@@ -190,7 +191,6 @@ function readContainer(reader: Reader, type: string): unknown {
     const element = type.slice(1);
     skipPad(reader, alignment(element.charAt(0)));
     const end = reader.at + length;
-    if (length > MAX_ARRAY) throw new DbusError("array too long");
     const items: unknown[] = [];
     while (reader.at < end) items.push(read(reader, element));
     if (reader.at !== end) {
@@ -215,7 +215,7 @@ export function decodeMessage(buffer: Buffer): Decoded {
   const fieldsLength = uint32(12);
   const size = Math.ceil((16 + fieldsLength) / 8) * 8 + uint32(4);
   // Checked before "need more", or a bad length makes the caller buffer forever.
-  if (fieldsLength > MAX_ARRAY || size > MAX_MESSAGE) {
+  if (size > MAX_MESSAGE) {
     throw new DbusError("message too long");
   }
   if (buffer.length < size) return "need more";

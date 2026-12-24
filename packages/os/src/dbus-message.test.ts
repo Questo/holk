@@ -189,6 +189,22 @@ describe("a broken message", () => {
   const nested = (depth: number) =>
     variant(hex(`${"017600".repeat(depth)} 01 79 00 00`));
 
+  // Byte arrays decode to one element per byte, so the size limit bounds memory.
+  it("accepts a message of 1 MiB and throws on a longer one", () => {
+    const sized = (length: number) =>
+      encodeMessage({
+        ...REPLY,
+        signature: "ay",
+        body: [Buffer.alloc(length)],
+      });
+    const overhead = sized(0).length;
+    expect(decodeMessage(sized(2 ** 20 - overhead))).not.toBe("need more");
+    const tooLong = sized(2 ** 20 - overhead + 1);
+    expect(() => decodeMessage(tooLong)).toThrow(DbusError);
+    // The fixed header is enough: the caller must not buffer the rest.
+    expect(() => decodeMessage(tooLong.subarray(0, 16))).toThrow(DbusError);
+  });
+
   // `depth` containers around one byte. The encoder has no depth limit.
   const containers = (depth: number, open: string, close: string) => {
     let value: unknown = 1;
