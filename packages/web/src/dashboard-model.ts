@@ -62,6 +62,21 @@ export const title = (session: Session, config: Config | null): string =>
   config?.projects.find((p) => p.id === session.projectId)?.name ??
   (session.path ? baseName(session.path) : "Unknown directory");
 
+/** A session's color: the project's own, else its client's. */
+export function paint(
+  row: Pick<Session, "projectId" | "clientId">,
+  config: Config | null,
+): string {
+  const project = config?.projects.find((p) => p.id === row.projectId);
+  const clientId = project?.clientId ?? row.clientId;
+  // "" means "same as client".
+  return (
+    project?.color ||
+    config?.clients.find((c) => c.id === clientId)?.color ||
+    ""
+  );
+}
+
 export const parseDays = (text: string | null): Days =>
   text === "7" ? 7 : text === "30" ? 30 : 1;
 

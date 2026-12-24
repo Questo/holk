@@ -1,8 +1,9 @@
-import type { Config, Session } from "./api.js";
+import type { Session } from "./api.js";
 import {
   assignList,
   bubbleRow,
   type Dash,
+  paint,
   title,
   waiting,
 } from "./dashboard-model.js";
@@ -23,17 +24,6 @@ function words(row: Session, name: string, now: number): string {
   if (row.state === "idle") return `${name} has been idle for ${time}.`;
   if (row.state === "ended") return `${name} ended ${time} ago.`;
   return `The state of ${name} is unknown.`;
-}
-
-function paint(row: Session, config: Config | null): string {
-  const project = config?.projects.find((p) => p.id === row.projectId);
-  const clientId = project?.clientId ?? row.clientId;
-  // "" means "same as client".
-  return (
-    project?.color ||
-    config?.clients.find((c) => c.id === clientId)?.color ||
-    ""
-  );
 }
 
 const off = (online: boolean) => !online && html` disabled`;
