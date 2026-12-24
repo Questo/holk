@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { CreateProvider } from "@holk/shared";
 import { assignPath } from "./assign.js";
-import { loadConfig } from "./config.js";
+import { type Config, loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
 import { createPoller } from "./poller.js";
@@ -48,6 +48,18 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     o.keyring,
     o.createProvider,
   );
+  /** A token state belongs to one organization, so a changed one forgets it. */
+  const swapConfig = (next: Config) => {
+    const connections = (c: Config) =>
+      c.clients.flatMap((client) => client.connections ?? []);
+    const organizations = new Map(
+      connections(next).map((n) => [n.id, n.organization]),
+    );
+    for (const n of connections(config)) {
+      if (organizations.get(n.id) !== n.organization) checker.forget(n.id);
+    }
+    config = next;
+  };
   const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
   let inFlight: Promise<void> | undefined;
   let closing = false;
@@ -103,7 +115,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       onAssign: (path, projectId) => {
         const p = assignPath(o.configPath, store, path, projectId).then((r) => {
           // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
-          config = r.config;
+          swapConfig(r.config);
           poller.sync(config);
           return r.path;
         });
@@ -118,12 +130,12 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           o.keyring,
           checker.lost,
         ).then((next) => {
-          config = next;
+          swapConfig(next);
           poller.sync(
             next,
-            body.tokens.map((t) => t.id),
+            body.tokens?.map((t) => t.id),
           );
-          return () => body.tokens.forEach(checker.check);
+          return () => body.tokens?.forEach(checker.check);
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));

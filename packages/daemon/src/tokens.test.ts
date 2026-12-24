@@ -269,8 +269,11 @@ describe("keyring failures", () => {
     };
     const t = await rejected(keyring);
     expect(keyring.calls.slice(-2)).toEqual(["set n1", "set n2"]);
-    expect(t.lines).toContain("error keyring restore failed: n1");
-    expect(t.lines).toContain("error keyring restore failed: n2");
+    for (const id of ["n1", "n2"]) {
+      expect(t.lines).toContain(
+        `error keyring restore failed: ${id}, the keyring value may have changed`,
+      );
+    }
   });
 
   it("makes no keyring call for a request that fails validation", async () => {
@@ -305,6 +308,78 @@ describe("keyring failures", () => {
       expect(t.lines.join() + t.file()).not.toContain("s3cret");
     },
   );
+});
+
+describe("a hand edit while the keyring runs", () => {
+  /** Saves a token and replaces the file during the keyring write. */
+  const saveDuring = async (edit: (file: string) => string) => {
+    const keyring = fakeKeyring({ n1: "old1" });
+    const t = await setup({ keyring });
+    let edited = "";
+    keyring.hooks.fail = (call) => {
+      if (call !== "set n1" || edited) return;
+      edited = edit(t.file());
+      writeFileSync(t.configPath, edited);
+    };
+    const res = await t.post(clientBody(conn("n1", "s3cret")));
+    return { t, keyring, res, edited: () => edited };
+  };
+
+  it("is kept", async () => {
+    const { t, res } = await saveDuring((file) =>
+      JSON.stringify({ ...JSON.parse(file), mascot: false }),
+    );
+    expect(res.status).toBe(204);
+    expect(JSON.parse(t.file())).toMatchObject({
+      mascot: false,
+      clients: [{ id: "c1" }],
+    });
+  });
+
+  it("is not overwritten if the file is then invalid", async () => {
+    const { t, keyring, res, edited } = await saveDuring(() => "{bad");
+    expect(res.status).toBe(409);
+    expect(t.file()).toBe(edited());
+    expect([...keyring.items]).toEqual([["n1", "old1"]]);
+  });
+});
+
+describe("a new organization without a new token", () => {
+  const moved = clientBody({ ...conn("n1"), organization: "other" });
+  const saved = async () => {
+    const provider = fakeProvider();
+    const t = await setup({
+      keyring: fakeKeyring(),
+      createProvider: provider.createProvider,
+    });
+    await t.post(clientBody(conn("n1", "one")));
+    return { t, check: provider.checks[0] };
+  };
+
+  it("forgets the token state", async () => {
+    const { t, check } = await saved();
+    check?.answer("ok");
+    await tick();
+    await t.post(moved);
+    expect(await t.states()).toEqual(["unchecked"]);
+  });
+
+  it("aborts the running check", async () => {
+    const { t, check } = await saved();
+    await t.post(moved);
+    expect(check?.signal.aborted).toBe(true);
+    check?.answer("ok");
+    await tick();
+    expect(await t.states()).toEqual(["unchecked"]);
+  });
+
+  it("keeps the state if the organization stays", async () => {
+    const { t, check } = await saved();
+    check?.answer("ok");
+    await tick();
+    await t.post(clientBody(conn("n1")));
+    expect(await t.states()).toEqual(["ok"]);
+  });
 });
 
 describe("saving a token", () => {

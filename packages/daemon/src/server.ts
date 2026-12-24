@@ -7,11 +7,8 @@ import type { AddressInfo } from "node:net";
 import { isAbsolute, normalize } from "node:path";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
 import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
-import {
-  type Config,
-  ConfigChangeError,
-  ConfigInvalidError,
-} from "./config.js";
+import { type Config, ConfigInvalidError } from "./config.js";
+import { readFolder } from "./folder.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
 import { BadFieldError, parseSave, type SaveBody } from "./save.js";
@@ -161,6 +158,23 @@ function parseAssign(
   return { path: normalize(path), projectId };
 }
 
+function parseFolder(body: string): { path: string } | string {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    return "Body is not valid JSON";
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    return "Body must be an object";
+  }
+  const { path } = v as Record<string, unknown>;
+  if (typeof path !== "string" || !isAbsolute(path)) {
+    return "path must be a non-empty absolute path";
+  }
+  return { path: normalize(path) };
+}
+
 /**
  * The body of GET /api/config. It names each key, because a hand edit can add others
  * inside an entry, and a stray `token` must not leave the daemon.
@@ -267,6 +281,22 @@ export function startServer(
     }
   }
 
+  async function handleFolder(req: IncomingMessage, res: ServerResponse) {
+    const body = await readBody(req, MAX_BODY);
+    if (body === null) {
+      res.setHeader("connection", "close");
+      return json(res, 413, { error: "Body too large" });
+    }
+    const v = parseFolder(body);
+    if (typeof v === "string") return json(res, 400, { error: v });
+    try {
+      return json(res, 200, await readFolder(v.path, store));
+    } catch (err) {
+      log.error(`folder failed: ${msg(err)}`);
+      return json(res, 500, { error: "Internal error" });
+    }
+  }
+
   async function handleSave(req: IncomingMessage, res: ServerResponse) {
     const body = await readBody(req, MAX_BODY);
     if (body === null) {
@@ -279,8 +309,7 @@ export function startServer(
       // Not on "finish": it never fires if the client has gone.
       if (typeof after === "function") after();
     } catch (err) {
-      // ConfigChangeError: the file was valid, so the posted entry is not.
-      if (err instanceof BadFieldError || err instanceof ConfigChangeError) {
+      if (err instanceof BadFieldError) {
         return json(res, 400, { error: err.message });
       }
       if (
@@ -380,6 +409,12 @@ export function startServer(
         return json(res, 405, { error: "Method not allowed" });
       }
       return void handleAssign(req, res);
+    }
+    if (path === "/api/folder") {
+      if (req.method !== "POST") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      return void handleFolder(req, res);
     }
     if (path === "/api/usage") {
       if (req.method !== "GET") {
