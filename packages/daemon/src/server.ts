@@ -488,7 +488,7 @@ export function startServer(
     if (path?.startsWith("/api/") || path === "/api") {
       return json(res, 404, { error: "Not found" });
     }
-    const file = webFiles?.get(path ?? "");
+    const file = webFiles?.get(path === "/" ? "/index.html" : (path ?? ""));
     if (webFiles && (file || path === "/")) {
       if (req.method !== "GET") {
         return json(res, 405, { error: "Method not allowed" });
