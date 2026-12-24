@@ -139,7 +139,8 @@ export function cleanClient(client: Client): Client {
         provider: "azure-devops",
         organization: organization.trim(),
       };
-      if (token) kept.token = token;
+      const typed = token?.trim(); // A pasted space must not replace the stored token.
+      if (typed) kept.token = typed;
       return kept;
     });
   return { ...client, name: client.name.trim(), connections };
