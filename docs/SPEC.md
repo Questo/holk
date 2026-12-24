@@ -165,6 +165,18 @@ Rules:
     are ignored. The response is 204 on success, 400 for bad JSON or a bad field, 405
     for the wrong method and 413 for a body over 64 KB. The daemon resolves the path
     root after it responds.
+  - `GET /api/news` (step 6) returns `{"items":[...],"failedRepos":[...]}`, newest `time`
+    first. It lists provider events with `forMe` true: unread ones with a `time` in the
+    last 14 days, and read ones with a `time` in the last 7 days. Fields: `id`, `kind`,
+    `time`, `title`, `author`, `url`, `repo`, `clientId`, `projectId`, `read`, and `vote`
+    for a vote. A project matches if one of its paths has the event's organization and
+    `repo`. If several match, the first in the config file wins. Events with no match are
+    left out. A review request on a closed pull request counts as read. `failedRepos`
+    lists each polled `repo`, in the form of SPEC 6, whose last 2 polls failed, or that
+    has no token. The daemon keeps it in memory.
+  - `POST /api/read` (step 6) with `{"id"}` marks one item read. The response is 204,
+    also if the item is already read or unknown. It gives 400 for a bad field, 405 for
+    the wrong method and 413 for a body over 64 KB.
 - `GET /` redirects to `/clients.html` until the dashboard screen exists. Other `GET`
   paths outside `/api` return a web file from a fixed set that the daemon reads at start,
   or 404.
@@ -188,7 +200,7 @@ Event kinds:
 - Provider: PR opened or updated, review requested, comment, reply, mention,
   approval or rejection, PR completed or abandoned.
 
-Events live in one table, `events`. Two helper tables, `log_files` and `path_roots`,
+Events live in one table, `events`. Three helper tables, `log_files`, `path_roots` and `read_events`,
 hold no events (see Storage). Each `events` row stores: `time` (UTC, milliseconds),
 `kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider, as `<organization>/<project>/<repository>`),
 `branch`, a JSON `payload` (token counts, URL, author, text excerpt), and a
@@ -211,6 +223,7 @@ gets its old events back.
 
 ### Storage
 
+- The table `read_events` holds the ids of the provider events that the user has read.
 - One SQLite file, `holk.db`, in the `holk` folder of the user data directory
   (`$XDG_DATA_HOME/holk` on Linux, or `~/.local/share/holk` if it is unset, empty or not an absolute path;
   `~/Library/Application Support/holk` on macOS,
@@ -298,7 +311,8 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 
 - Only events aimed at the user: review requested, comment on own PR, reply to own
   comment, mention.
-- All other events appear in the dashboard only.
+- Votes on the user's own PR appear in the dashboard only.
+- Events not aimed at the user are stored, for a later project page.
 - A click opens the PR or comment URL in the default browser. Where the OS cannot
   report clicks, the notification opens the dashboard item.
 - The tray menu can pause notifications for 1 hour (a later step).
