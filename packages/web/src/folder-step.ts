@@ -2,8 +2,8 @@
 
 import { ApiError, type Folder, readFolder } from "./api.js";
 import { html } from "./html.js";
+import { emptySay } from "./say.js";
 import type { Form, State, Step } from "./screen.js";
-import { stubSay } from "./stub-form.js";
 
 /** Why a read folder cannot become a new project, or "". */
 export function folderError(folder: Folder, app: State): string {
@@ -33,16 +33,16 @@ export const folderStep: Form<FolderStep> = {
 ${s.error ? html`<p class="error" id="path-error">${s.error}</p>` : ""}
 <datalist id="loose-folders">${s.app.folders.map((f) => html`<option value="${f.path}">`)}</datalist>
 </div></div>
-<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy ? "Reading..." : "Read folder"}</button><button type="button" class="link" data-act="cancel">Cancel</button></p>
+<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy ? "Reading..." : "Read folder"}</button><a class="link" href="#">Cancel</a></p>
 </form>`,
   say: () => ({
-    ...stubSay(),
+    ...emptySay(),
     words: "Which folder is it? I'll read the rest from its git remote.",
     pose: "tilt",
   }),
   edit: (s, name, value) => (name === "path" ? { ...s, path: value } : s),
   live: () => ({}),
-  act: (state) => ({ state, go: "" }),
+  act: (state) => ({ state }),
   submit: async (s) => {
     const typed = s.path.trim();
     if (!typed) return fail(s, "Add a folder.");
