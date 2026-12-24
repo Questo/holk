@@ -712,4 +712,63 @@ describe("createAzureDevOps poll", () => {
   it("gives no events with no PRs", async () => {
     expect(await poll()).toEqual({ ok: true, events: [] });
   });
+
+  // Answers every list request with the same page, however far $skip is.
+  const endless = (size: number, stopAfter = Number.POSITIVE_INFINITY) => {
+    const page = Array.from({ length: size }, (_, i) => pr(i));
+    let lists = 0;
+    return vi.fn<typeof fetch>(async (input) => {
+      if (String(input).includes("connectionData")) return reply(me);
+      return reply({ value: ++lists > stopAfter ? [] : page });
+    });
+  };
+
+  it("fails a list that does not end within 100 pages", async () => {
+    const fetch = endless(100, 150);
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(fetch).toHaveBeenCalledTimes(101);
+  });
+
+  it("fails a page with more items than asked for", async () => {
+    const fetch = endless(101, 1);
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the poll time before the first request", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    const serve = azure({
+      active: [pr(1, { reviewers: [reviewer("eve", 10), reviewer(ME, 0)] })],
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      vi.setSystemTime(Date.now() + 5000);
+      return serve(input, init);
+    });
+    const result = await poll({}, "proj/repo", fetch);
+    expect(
+      result.ok &&
+        result.events
+          .filter((e) => e.kind !== "pr.updated")
+          .map((e) => [e.kind, e.time]),
+    ).toEqual([
+      ["pr.vote", 1000],
+      ["pr.review_requested", 1000],
+    ]);
+  });
+
+  it("is not forMe when I review my own PR", async () => {
+    const result = await events({
+      active: [
+        pr(1, {
+          createdBy: { id: ME, displayName: "Ada" },
+          reviewers: [reviewer(ME, 0)],
+        }),
+      ],
+    });
+    expect(
+      result.find((e) => e.kind === "pr.review_requested")?.payload.forMe,
+    ).toBe(false);
+  });
 });

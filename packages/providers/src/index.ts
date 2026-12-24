@@ -58,6 +58,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 const PAGE = 100;
+const MAX_PAGES = 100;
 
 type PullRequestStatus = "active" | "completed" | "abandoned";
 
@@ -203,7 +204,7 @@ function toEvents(
         events.push({
           ...row(now, "pr.review_requested", reviewer.id),
           kind: "pr.review_requested",
-          payload: base(creator, reviewer.id === me),
+          payload: base(creator, reviewer.id === me && pr.createdBy.id !== me),
         });
       } else if (!reviewer.isContainer) {
         // A team cannot vote: its vote repeats a member's, maybe my own.
@@ -355,6 +356,8 @@ export function createAzureDevOps(
         return failed("The repo must be <project>/<repository>");
       }
       const [project = "", repository = ""] = names.map(encodeURIComponent);
+      // Taken first: a later time could move `since` past a close this poll missed.
+      const now = Date.now();
       const user = await connect(signal);
       if (!user.ok) return user;
 
@@ -362,7 +365,10 @@ export function createAzureDevOps(
       const prs: { status: PullRequestStatus; pr: PullRequest }[] = [];
       for (const status of ["active", "completed", "abandoned"] as const) {
         const items: unknown[] = [];
-        for (;;) {
+        for (let pages = 0; ; pages++) {
+          if (pages === MAX_PAGES) {
+            return failed("Azure DevOps sent too many pull request pages");
+          }
           const query = new URLSearchParams({
             "searchCriteria.status": status,
             ...(status !== "active" && {
@@ -376,7 +382,7 @@ export function createAzureDevOps(
           const result = await get(`${repoUrl}/pullrequests?${query}`, signal);
           if (!result.ok) return result;
           const page = (result.body as { value?: unknown } | null)?.value;
-          if (!Array.isArray(page)) {
+          if (!Array.isArray(page) || page.length > PAGE) {
             return failed("Azure DevOps sent no pull request list");
           }
           items.push(...page);
@@ -409,7 +415,7 @@ export function createAzureDevOps(
         repo: `${organization}/${repo}`,
         url: `https://dev.azure.com/${organization}/${project}/_git/${repository}/pullrequest/`,
         me: user.me,
-        now: Date.now(),
+        now,
       });
       return { ok: true, events };
     },
