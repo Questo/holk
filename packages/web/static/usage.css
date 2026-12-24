@@ -77,7 +77,7 @@
 }
 #usage .box {
   width: 20px;
-  align-self: center;
+  align-self: start;
 }
 #usage details details details > summary {
   padding-left: 36px;

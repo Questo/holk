@@ -223,3 +223,7 @@
     font-size: 50px;
   }
 }
+/* The tail is on .guide, so a hidden bubble would leave it. */
+.guide:has(.bubble[hidden])::after {
+  display: none;
+}

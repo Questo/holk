@@ -76,7 +76,7 @@
 
 /* Too little room for one line: the figures go under the name, still in columns. */
 @media (min-width: 861px) {
-  @container (max-width: 619px) {
+  @container (max-width: 759px) {
     .rows li.line:not(.blank) {
       grid-template-columns: 24px 68px minmax(0, 1fr) 56px 70px 86px;
     }
