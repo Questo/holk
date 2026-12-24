@@ -66,6 +66,19 @@ describe("helpers", () => {
     expect(html`${nestBox("", false)}`.text).toContain('<svg class="box" view');
   });
 
+  it("draws the hole kind of a session box", () => {
+    const [eyes, dark, boarded, dashed] = (
+      ["eyes", "dark", "boarded", "dashed"] as const
+    ).map((hole) => nestBox("", false, hole).text);
+    expect(eyes).toContain('class="box eyes"');
+    expect(eyes?.match(/<circle cx=/g)).toHaveLength(2);
+    expect(dark).toContain('class="box dark"');
+    expect(boarded).toContain('class="box boarded"');
+    expect(boarded).toContain('<path class="board"');
+    expect(dashed).toContain('class="box dashed"');
+    expect(nestBox("", false).text).not.toMatch(/<circle cx=|board/);
+  });
+
   it("escapes the box color", () => {
     expect(nestBox('"><img>', false).text).not.toContain("<img>");
   });
