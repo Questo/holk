@@ -1,4 +1,13 @@
 export {
+  type AutostartOptions,
+  findUnit,
+  installUnit,
+  planUnit,
+  removeUnit,
+  startUnit,
+  type Unit,
+} from "./autostart.js";
+export {
   deleteToken,
   getToken,
   KeyringError,
