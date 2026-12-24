@@ -31,6 +31,7 @@ Run build, test and lint after every change. Report failures as they are.
 - Tokens go in the OS keyring only. Never in config, database or logs.
 - The web server listens on `127.0.0.1` only. Check `Host` and `Origin`.
 - Session log parsing must skip entries it cannot parse.
+- Read `docs/ux/design-system.md` before UI work. Use only its colors, for their roles.
 - Keep it simple. Do not add features that the SPEC does not ask for.
 
 ## Team flow

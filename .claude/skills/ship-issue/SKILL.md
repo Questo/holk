@@ -1,6 +1,6 @@
 ---
 name: ship-issue
-description: Runs developer, tester and /code-review on one ready issue, fixes findings, and opens a draft pull request.
+description: Runs developer, tester, design-reviewer (web only) and /code-review on one ready issue, fixes findings, and opens a draft pull request.
 disable-model-invocation: true
 argument-hint: <issue number>
 ---
@@ -25,14 +25,17 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    From round 1, add this text after the target: the findings of all prior rounds, each with
    its severity, and "A finding on code that did not change since it was first reported keeps
    its first severity, unless you show a new concrete failure scenario."
-5. These items block: a tester `FAIL`, an Important finding, or a nit in a blocking class:
+   If `git diff --name-only $B refs/ship/issue-$ARGUMENTS/r0 -- packages/web` lists a file,
+   also run the `design-reviewer` agent on the same range. Pass the issue number and, from
+   round 1, its prior report. Use the ref of the current round.
+5. These items block: a tester `FAIL`, a design-reviewer finding, an Important finding, or a nit in a blocking class:
    - security, or a `REVIEW.md` violation;
    - a break of a CLAUDE.md "Rules" line;
    - denial of service from untrusted input (nested or user-built regex, unbounded or
      quadratic work);
    - path or symlink traversal, shell or command injection.
 
-   A finding that `/code-review` marks pre-existing never blocks. List it in the PR body as a
+   A finding that `/code-review` or the design-reviewer marks pre-existing never blocks. List it in the PR body as a
    follow-up. If it is Important or in a blocking class above, also report it to the user
    before you commit.
 
@@ -42,6 +45,8 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    The user can run `spec-advisor` or make a follow-up issue. Send the other blocking items
    to the developer. A parked item still blocks the PR, unless the user says that it can go
    to a follow-up issue. If only parked items block, stop.
+   Park each design-reviewer `needs design decision` in the same way. The user decides it and
+   changes `docs/ux/design-system.md` or the UX spec.
 
    If any item blocks, send the developer only the fix brief below. It fixes the findings
    on the same branch. One fix is one round. For round k, snapshot again
@@ -54,8 +59,8 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
 
    ```
    Fix round <k> for issue #<n> on branch <branch>. Do not re-read the SPEC or ADRs unless a finding names them.
-   Findings to fix (each needs a red test first):
-   1. [<source: tester|review>] <file>:<line> - <finding text> - <criterion or REVIEW.md rule>
+   Findings to fix (each needs a red test first, except a design finding in CSS or markup):
+   1. [<source: tester|review|design>] <file>:<line> - <finding text> - <criterion, REVIEW.md or design rule>
    Do not change other files, except a test file next to a named file. Report with the same headings as before. List each finding as fixed or not fixed, with the test name.
    ```
 
@@ -71,7 +76,7 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    - Run `git add` for the changes, including the tester's integration tests.
    - Commit in the repo commit style. Push the issue branch. Never push `main`.
    - Run `gh pr create --draft`. Fill `.github/pull_request_template.md`. Put the tester
-     report in Evidence. List each blocking finding and what was done. List follow-ups.
+     report, and the design-reviewer report if it ran, in Evidence. List each blocking finding and what was done. List follow-ups.
      Mark each follow-up that stops the verdict comment (step 9). List the other nits under
      "Review nits not fixed".
    - Delete the snapshot refs: `git update-ref -d refs/ship/issue-$ARGUMENTS/rN` for each.
@@ -79,10 +84,11 @@ Run the chain for issue `$ARGUMENTS`. The user reviews and merges the PR. The Ti
    (first field). It must equal the tester's patch-id. If it differs, go back to step 3.
 9. Post `gh pr comment` with exactly `holk-verdict: PASS patch-id <id> review: clean`.
    Then run `gh pr ready`.
-   Do not post this comment if the user deferred a `needs SPEC decision` item, or if a
+   Do not post this comment if the user deferred a `needs SPEC decision` or
+   `needs design decision` item, or if a
    pre-existing finding is Important or in a blocking class (step 5). The PR stays manual-merge.
 10. Append one line per round and agent to `~/.claude/routing-log.md`, then one summary line:
-    `date | holk #<n> R<k> dev|test|review | <agent>/<model>@<effort> (frontmatter|param) | <tokens> | <retries> | <result> | no`
+    `date | holk #<n> R<k> dev|test|design|review | <agent>/<model>@<effort> (frontmatter|param) | <tokens> | <retries> | <result> | no`
     The tester line includes the mode: `holk #<n> R<k> test light | tester/sonnet@medium (frontmatter) | <tokens> | 0 | PASS, 3 carried | no`.
     The developer line for a fix round says `dev brief`: `holk #<n> R<k> dev brief | ...`.
     The review line notes each parked finding: `... | 1 needs SPEC decision | no`.
