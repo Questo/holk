@@ -1,1 +1,127 @@
 /* The sessions panel. Color tokens come from base.css. */
+#sessions {
+  container-type: inline-size;
+}
+#sessions h2 small {
+  margin-left: 8px;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+:where(#sessions) h2 + .soft {
+  margin-bottom: 8px;
+}
+#sessions > details {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#sessions summary {
+  padding: 10px 0;
+}
+
+/* Box, name, state, ticket, tokens, cost, time. */
+.rows li.line {
+  grid-template-columns: 24px minmax(0, 1fr) 68px 84px 56px 70px 86px;
+  column-gap: 10px;
+  align-items: center;
+}
+.rows li.blank.line {
+  height: 45px;
+}
+.line > :not(.box, .who) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line .num,
+.line time {
+  text-align: right;
+}
+/* A long name gives way first; the client keeps up to 40% of the column. */
+.who {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.who > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who .soft {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+
+/* The hole says the state. rows.css draws the box and the dark hole. */
+.box.eyes circle:not(.hole) {
+  fill: var(--lamp);
+}
+.box.boarded .hole {
+  opacity: 0.35;
+}
+.box.boarded .board {
+  stroke: var(--roof);
+  stroke-width: 4;
+}
+.box.dashed .hole {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 2;
+  stroke-dasharray: 3 2.5;
+}
+
+/* Too little room for one line: the figures go under the name, still in columns. */
+@media (min-width: 861px) {
+  @container (max-width: 619px) {
+    .rows li.line:not(.blank) {
+      grid-template-columns: 24px 68px minmax(0, 1fr) 56px 70px 86px;
+    }
+    .line .box {
+      grid-row: span 2;
+    }
+    .line .who {
+      grid-column: 2 / -1;
+    }
+  }
+}
+
+@media (max-width: 860px) {
+  .rows li.line {
+    grid-template-columns: 24px minmax(0, 1fr) 68px 86px;
+  }
+  /* Ticket, tokens and cost, as in the prototype. */
+  .line .ticket,
+  .line .num {
+    display: none;
+  }
+}
+
+/* A phone: the client goes under the name, the time under the state. */
+@media (max-width: 560px) {
+  .rows li.line:not(.blank) {
+    grid-template-columns: 24px minmax(0, 1fr) 86px;
+  }
+  .line .box,
+  .line .who {
+    grid-row: span 2;
+  }
+  .line .who {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .who .name {
+    align-self: start;
+    max-width: 100%;
+  }
+  .who .soft {
+    max-width: none;
+  }
+  .line > :not(.box, .who) {
+    text-align: right;
+  }
+}
