@@ -506,6 +506,24 @@ describe("createAzureDevOps poll", () => {
     );
   });
 
+  it("leaves thread events dated after the poll time to a later poll", async () => {
+    const now = Date.parse("2026-12-02T09:00:00Z");
+    vi.useFakeTimers({ now });
+    const later = "2026-12-02T09:00:00.001Z";
+    const threads = [
+      thread(5, [comment(1), comment(2, { publishedDate: later })]),
+      thread(6, [comment(1, { commentType: "system" })], {
+        publishedDate: later,
+        properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+      }),
+    ];
+    const markers = async () =>
+      (await comments(threads)).map(([marker]) => marker);
+    expect(await markers()).toEqual(["5:1"]);
+    vi.setSystemTime(now + 1);
+    expect(await markers()).toEqual(["5:1", "5:2", "6"]);
+  });
+
   it("maps PRs to events with the marker and forMe of ADR 0007", async () => {
     const result = await events({
       active: [pr(1, { reviewers: [reviewer(ME, 0), reviewer("eve", 0)] })],
