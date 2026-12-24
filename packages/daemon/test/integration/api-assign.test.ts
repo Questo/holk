@@ -11,23 +11,15 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { startDaemon } from "../../src/daemon.js";
 import { openStore } from "../../src/store.js";
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 
-// The daemon runs git with the user's config, so move it away.
-beforeEach(() => {
-  const home = mkdtempSync(join(tmpdir(), "holk-assign-home-"));
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("XDG_CONFIG_HOME", home);
-});
-
 const running: { close: () => Promise<void> }[] = [];
 afterEach(async () => {
   while (running.length) await running.pop()?.close();
-  vi.unstubAllEnvs();
 });
 
 async function freePort() {
@@ -166,15 +158,7 @@ it.skipIf(!hasGit)(
   "stores and returns the main repository root of a git subfolder",
   async () => {
     const repo = realpathSync(mkdtempSync(join(tmpdir(), "holk-assign-repo-")));
-    execFileSync("git", ["init", "-q", repo], {
-      env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
-        ),
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-      },
-    });
+    execFileSync("git", ["init", "-q", repo]);
     const sub = join(repo, "sub");
     mkdirSync(sub);
     const d = await start([sub]);
