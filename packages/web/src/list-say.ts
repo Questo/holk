@@ -76,8 +76,7 @@ function about(state: State, key: string): Row | null {
       project.color ||
       clients.find((c) => c.id === project.clientId)?.color ||
       "",
-    // No route edits a saved project yet, so there is no "Edit project".
-    action: html``,
+    action: link(`#edit=${encodeURIComponent(project.id)}`, "Edit project"),
   };
 }
 

@@ -139,6 +139,15 @@ describe("listView", () => {
     ]);
   });
 
+  it("gives each project an Edit link that names it", () => {
+    const li = row(
+      view({ clients: [acme], projects: [{ ...shop, id: "p 1" }] }),
+      "project:p 1",
+    );
+    expect(li).toContain('href="#edit=p%201"');
+    expect(words(li)).toContain("Edit Web &#60;shop&#62;");
+  });
+
   it.each([
     ["refused", "Token refused"],
     ["missing", "Token missing"],
