@@ -1,5 +1,5 @@
 import type { Session } from "./api.js";
-import { type Dash, title } from "./dashboard-model.js";
+import { type Dash, paint, title } from "./dashboard-model.js";
 import { formatCost, formatSince, formatTokens } from "./format.js";
 import { type Hole, type Html, html, nestBox } from "./html.js";
 
@@ -15,9 +15,8 @@ const LOOK: Record<Exclude<Session["state"], "waiting">, [string, Hole]> = {
 function row(s: Session, { config, now, picked }: Dash): Html {
   const [word, hole] = LOOK[s.state as keyof typeof LOOK];
   const client = config?.clients.find((c) => c.id === s.clientId);
-  const project = config?.projects.find((p) => p.id === s.projectId);
   const tokens = s.input + s.output + s.cacheWrite + s.cacheRead;
-  return html`<li class="line" data-row="${s.id}"${s.id === picked ? html` aria-current="true"` : ""}>${nestBox(project?.color || client?.color || "", false, hole)}<span class="who"><button type="button" class="name" data-pick="${s.id}">${title(s, config)}</button> <span class="soft">${client?.name ?? "Unassigned"}</span></span><span>${word}</span><span class="ticket">${s.ticket ?? html`<span class="soft">No ticket</span>`}</span><span class="num">${formatTokens(tokens)}</span><span class="num">${formatCost(s)}</span><time>${formatSince(s.lastTime, now)}</time></li>`;
+  return html`<li class="line" data-row="${s.id}"${s.id === picked ? html` aria-current="true"` : ""}>${nestBox(paint(s, config), false, hole)}<span class="who"><button type="button" class="name" data-pick="${s.id}">${title(s, config)}</button> <span class="soft">${client?.name ?? "Unassigned"}</span></span><span>${word}</span><span class="ticket">${s.ticket ?? html`<span class="soft">No ticket</span>`}</span><span class="num">${formatTokens(tokens)}</span><span class="num">${formatCost(s)}</span><time>${formatSince(s.lastTime, now)}</time></li>`;
 }
 
 /** The "Sessions" panel. Waiting sessions are under "Needs you". */

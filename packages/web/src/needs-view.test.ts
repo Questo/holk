@@ -87,6 +87,19 @@ describe("needsView", () => {
     expect(second).not.toContain("aria-current");
   });
 
+  it("paints the box with the project color over the client color", () => {
+    const text = view({
+      config: {
+        ...config,
+        projects: [
+          { id: "p", clientId: "a", name: "Portal", color: "#B0413E" },
+        ],
+      },
+      sessions: [session("s", { clientId: "a", projectId: "p" })],
+    });
+    expect(text).toContain('data-paint="#B0413E"');
+  });
+
   it("says all is quiet when no session waits", () => {
     const text = view({ sessions: [session("r", { state: "running" })] });
     expect(h1(text)).toBe("All quiet");
