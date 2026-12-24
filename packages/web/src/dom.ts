@@ -12,6 +12,14 @@ export function setPaint(box: Element): void {
     el.style.setProperty("--paint", el.dataset.paint ?? "");
 }
 
+/** A "Mark read" goes with its item, so focus needs somewhere else to go. */
+export const afterRead = (own: string): string[] => [
+  own,
+  '[data-act="read"]',
+  "[data-pick]",
+  "button, a[href], select",
+];
+
 /** Finds the focused element again after a redraw. */
 function selectorsOf(el: HTMLElement): string[] {
   const name = el.getAttribute("name");
@@ -25,6 +33,7 @@ function selectorsOf(el: HTMLElement): string[] {
     // A title link loses `data-read` once read, so its `href` is tried too.
     const own =
       quoted("data-read", read) + (act ? quoted("data-act", act) : "");
+    if (act === "read") return afterRead(own);
     return href ? [own, quoted("href", href)] : [own];
   }
   if (act) return [quoted("data-act", act)];
