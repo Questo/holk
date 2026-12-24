@@ -474,6 +474,127 @@ describe("errors and logs", () => {
   });
 });
 
+describe("failed repos", () => {
+  const failing: [string, (t: ReturnType<typeof setup>) => void][] = [
+    [
+      "a failed result",
+      (t) => {
+        t.provider.poll = async () => fail("failed");
+      },
+    ],
+    [
+      "a throwing provider",
+      (t) => {
+        t.provider.poll = async () => {
+          throw new Error("down");
+        };
+      },
+    ],
+    [
+      "a throwing keyring",
+      (t) => {
+        vi.mocked(t.keyring.get).mockRejectedValue(new Error("locked"));
+      },
+    ],
+    [
+      "a throwing store",
+      (t) => {
+        vi.spyOn(t.store, "appendAll").mockImplementation(() => {
+          throw new Error("disk full");
+        });
+      },
+    ],
+  ];
+
+  it.each(failing)(
+    "lists a repo after 2 polls with %s",
+    async (_n, breakIt) => {
+      const t = setup();
+      breakIt(t);
+      t.poller.sync(one);
+      await run();
+      expect(t.poller.failedRepos()).toEqual([]);
+      await run(240);
+      expect(t.poller.failedRepos()).toEqual(["org/a/r"]);
+    },
+  );
+
+  it("lists a repo without a token after the first poll", async () => {
+    const t = setup();
+    t.items.clear();
+    t.poller.sync(one);
+    await run();
+    expect(t.poller.failedRepos()).toEqual(["org/a/r"]);
+    // A failure right after is the second in a row.
+    t.items.set("n1", "s3cret");
+    t.provider.poll = async () => fail("failed");
+    await run(120);
+    expect(t.poller.failedRepos()).toEqual(["org/a/r"]);
+  });
+
+  it("drops a repo after one successful poll", async () => {
+    const t = setup();
+    t.provider.poll = async () => fail("failed");
+    t.poller.sync(one);
+    await run(240);
+    t.provider.poll = async () => ({ ok: true, events: [] });
+    await run(480);
+    expect(t.poller.failedRepos()).toEqual([]);
+    t.provider.poll = async () => fail("failed");
+    await run(120);
+    expect(t.poller.failedRepos()).toEqual([]);
+  });
+
+  it.each([
+    ["left the config", config([]), []],
+    ["got a new token", one, ["n1"]],
+  ])("drops a repo that %s", async (_name, next, newTokens) => {
+    const t = setup();
+    t.items.clear();
+    t.poller.sync(one);
+    await run();
+    t.items.set("n1", "n3w");
+    t.provider.poll = never;
+    t.poller.sync(next, newTokens);
+    await run();
+    expect(t.poller.failedRepos()).toEqual([]);
+  });
+
+  it("is empty before the first poll and without a keyring or provider", () => {
+    const t = setup();
+    t.poller.sync(one);
+    expect(t.poller.failedRepos()).toEqual([]);
+    const bare = createPoller(
+      createLogger("debug", () => {}),
+      t.store,
+      t.states,
+    );
+    bare.sync(one);
+    expect(bare.failedRepos()).toEqual([]);
+  });
+
+  it("lists a repo once for two connections that read it", async () => {
+    const t = setup();
+    t.items.set("n2", "s3cret");
+    t.provider.poll = async () => fail("failed");
+    const twice = config([project("p1", ["a/r"])]);
+    twice.clients[0]?.connections?.push({
+      id: "n2",
+      provider: "azure-devops",
+      organization: "org",
+    });
+    twice.projects[0]?.paths?.push({
+      path: "/two",
+      connectionId: "n2",
+      repo: "a/r",
+    });
+    t.poller.sync(twice);
+    await run(240);
+    expect(t.polls).toHaveLength(4);
+    expect(t.poller.failedRepos()).toEqual(["org/a/r"]);
+  });
+});
+
 describe("pairs", () => {
   it("polls each pair once, at once", async () => {
     const t = setup();

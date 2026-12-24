@@ -12,7 +12,10 @@ type Target = {
   seconds: number;
 };
 type Pair = Target & {
+  /** For the back-off. */
   failures: number;
+  /** Polls in a row that read nothing. A missing token counts as two. */
+  unread: number;
   /** Aborted when the pair is removed. */
   abort: AbortController;
   /** Set while the pair waits for its next poll. */
@@ -88,6 +91,7 @@ export function createPoller(
     const { signal } = p.abort;
     const fail = (message: string) => {
       p.failures++;
+      p.unread++;
       warn(p, message);
     };
     let token: string | undefined;
@@ -103,6 +107,7 @@ export function createPoller(
     if (signal.aborted) return;
     if (!token) {
       states.set(p.id, "missing");
+      p.unread = 2;
       log.debug(`polled ${p.id} ${p.repo}: 0 events, no token`);
       return;
     }
@@ -124,6 +129,7 @@ export function createPoller(
       inStore = true;
       store.appendAll(result.events);
       p.failures = 0;
+      p.unread = 0;
       log.debug(`polled ${p.id} ${p.repo}: ${result.events.length} events`);
     } catch (e) {
       if (signal.aborted) return;
@@ -168,7 +174,8 @@ export function createPoller(
       for (const [key, target] of wanted) {
         const old = pairs.get(key);
         if (!old) {
-          const p = { ...target, failures: 0, abort: new AbortController() };
+          const abort = new AbortController();
+          const p = { ...target, failures: 0, unread: 0, abort };
           pairs.set(key, p);
           run(p, keyring, createProvider);
         } else if (old.seconds !== target.seconds) {
@@ -179,6 +186,11 @@ export function createPoller(
           }
         }
       }
+    },
+    /** `organization/project/repository` of the repos that cannot be read. */
+    failedRepos(): string[] {
+      const failed = [...pairs.values()].filter((p) => p.unread >= 2);
+      return [...new Set(failed.map((p) => `${p.organization}/${p.repo}`))];
     },
     close() {
       closed = true;
