@@ -5,6 +5,7 @@ import { assignPath } from "./assign.js";
 import { type Config, loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
+import { type Notify, notifyNew } from "./notify.js";
 import { createPoller } from "./poller.js";
 import { createRootSaver } from "./projects.js";
 import { deleteEntry, saveConfig } from "./save.js";
@@ -28,9 +29,13 @@ export type DaemonOptions = {
   createProvider?: CreateProvider;
   /** The built web app. Without one, `/` shows a placeholder page. */
   webDir?: string;
+  /** Without one, nothing notifies. */
+  notify?: Notify;
 };
 export type Daemon = {
   port: number;
+  /** The same store write as POST /api/read. Never throws. */
+  markRead: (id: string) => void;
   /** Resolves when the server and the store are closed. */
   stopped: Promise<void>;
   close: () => Promise<void>;
@@ -52,6 +57,16 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     checker.states,
     o.keyring,
     o.createProvider,
+    o.notify &&
+      ((ids) =>
+        notifyNew(ids, {
+          store,
+          config,
+          // Set: the poller starts only after the server is up.
+          url: `http://127.0.0.1:${server.port}/`,
+          notify: o.notify as Notify,
+          log,
+        })),
   );
   /** A token state belongs to one organization, so a changed one forgets it. */
   const swapConfig = (next: Config) => {
@@ -169,5 +184,12 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     poller.sync(config);
   }
   log.info(`started ${configSummary(config)}`);
-  return { port: server.port, stopped, close: stop };
+  const markRead = (id: string) => {
+    try {
+      store.markRead(id);
+    } catch (e) {
+      log.warn(`mark read failed: ${(e as Error).message}`);
+    }
+  };
+  return { port: server.port, markRead, stopped, close: stop };
 }

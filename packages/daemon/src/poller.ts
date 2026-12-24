@@ -60,6 +60,8 @@ export function createPoller(
   states: Map<string, TokenState>,
   keyring?: Keyring,
   createProvider?: CreateProvider,
+  /** Gets the ids that one poll stored. It must not throw. */
+  onStored?: (ids: string[]) => void,
 ) {
   const pairs = new Map<string, Pair>();
   // One instance per connection, for as long as its token and organization stay.
@@ -127,9 +129,10 @@ export function createPoller(
       }
       states.set(p.id, "ok");
       inStore = true;
-      store.appendAll(result.events);
+      const ids = store.appendAll(result.events);
       p.failures = 0;
       p.unread = 0;
+      onStored?.(ids);
       log.debug(`polled ${p.id} ${p.repo}: ${result.events.length} events`);
     } catch (e) {
       if (signal.aborted) return;
