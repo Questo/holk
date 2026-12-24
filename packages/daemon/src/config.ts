@@ -199,6 +199,7 @@ function validate(raw: unknown, filePath: string): Config {
   }
 
   const clientIds = new Set<string>();
+  const connectionIds = new Set<string>();
   list(f, raw.clients, "clients", (c, p) => {
     str(f, c, "id", p, true);
     str(f, c, "name", p, true);
@@ -206,8 +207,17 @@ function validate(raw: unknown, filePath: string): Config {
     regex(f, c, p);
     list(f, c.connections, `${p}.connections`, (n, q) => {
       str(f, n, "id", q, true);
-      str(f, n, "provider", q);
-      str(f, n, "organization", q);
+      if (connectionIds.has(n.id as string))
+        fail(f, `${q}.id`, `is a duplicate id: ${n.id}`);
+      connectionIds.add(n.id as string);
+      if (n.provider !== "azure-devops")
+        fail(f, `${q}.provider`, "must be azure-devops");
+      // The organization goes into the provider URL.
+      if (
+        typeof n.organization !== "string" ||
+        !/^[A-Za-z0-9-]+$/.test(n.organization)
+      )
+        fail(f, `${q}.organization`, "must have only letters, digits and -");
     });
     if (clientIds.has(c.id as string))
       fail(f, `${p}.id`, `is a duplicate id: ${c.id}`);
@@ -229,6 +239,8 @@ function validate(raw: unknown, filePath: string): Config {
       str(f, n, "path", q, true);
       str(f, n, "connectionId", q);
       str(f, n, "repo", q);
+      if (n.repo !== undefined && !/^[^/]+\/[^/]+$/.test(n.repo as string))
+        fail(f, `${q}.repo`, "must be <project>/<repository>");
     });
   });
 

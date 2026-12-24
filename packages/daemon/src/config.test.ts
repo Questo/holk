@@ -47,6 +47,14 @@ function write(content: unknown): string {
 
 const client = { id: "c1", name: "Client" };
 const project = { id: "p1", clientId: "c1", name: "Project" };
+const conn = { id: "k", provider: "azure-devops", organization: "My-org1" };
+const withConn = (o: object) => ({
+  clients: [{ ...client, connections: [{ ...conn, ...o }] }],
+});
+const withRepo = (repo: string) => ({
+  clients: [client],
+  projects: [{ ...project, paths: [{ path: "/a", repo }] }],
+});
 
 describe("loadConfig", () => {
   it("returns defaults for a missing file", () => {
@@ -72,7 +80,10 @@ describe("loadConfig", () => {
         { ...client, color: "#fff", ticketRegex: "X-\\d+", connections: [] },
       ],
       projects: [
-        { ...project, paths: [{ path: "/a", connectionId: "k", repo: "r" }] },
+        {
+          ...project,
+          paths: [{ path: "/a", connectionId: "k", repo: "My Project/r" }],
+        },
       ],
     };
     expect(loadConfig(write(input))).toEqual(input);
@@ -80,7 +91,7 @@ describe("loadConfig", () => {
 
   it("accepts connections and paths with only the required fields", () => {
     const input = {
-      clients: [{ ...client, connections: [{ id: "k" }] }],
+      clients: [{ ...client, connections: [conn] }],
       projects: [{ ...project, paths: [{ path: "/a" }] }],
     };
     expect(loadConfig(write(input))).toEqual({
@@ -171,6 +182,54 @@ describe("loadConfig", () => {
     expect(() => loadConfig(file)).toThrow(key);
   });
 
+  it.each([
+    ["provider", { provider: undefined }],
+    ["provider", { provider: "github" }],
+    ["organization", { organization: undefined }],
+    ["organization", { organization: "" }],
+    ["organization", { organization: "a/b" }],
+    ["organization", { organization: "a.b" }],
+    ["organization", { organization: "a b" }],
+    ["organization", { organization: "org\n" }],
+  ])("rejects a bad connection %s: %j", (key, change) => {
+    const file = write(withConn(change));
+    expect(() => loadConfig(file)).toThrow(ConfigInvalidError);
+    expect(() => loadConfig(file)).toThrow(`clients[0].connections[0].${key}`);
+  });
+
+  it.each([
+    ["in one client", [{ ...client, connections: [conn, conn] }]],
+    [
+      "in two clients",
+      [
+        { ...client, connections: [conn] },
+        { ...client, id: "c2", connections: [conn] },
+      ],
+    ],
+  ])("rejects a connection id used twice %s", (_n, clients) => {
+    const file = write({ clients });
+    expect(() => loadConfig(file)).toThrow(ConfigInvalidError);
+    expect(() => loadConfig(file)).toThrow(/connections\[\d\]\.id .*: k/);
+  });
+
+  it.each(["", "r", "p/", "/r", "/", "p/r/x"])(
+    "rejects the repo %j",
+    (repo) => {
+      const file = write(withRepo(repo));
+      expect(() => loadConfig(file)).toThrow(ConfigInvalidError);
+      expect(() => loadConfig(file)).toThrow("projects[0].paths[0].repo");
+    },
+  );
+
+  it("loads an unknown connectionId and a path listed twice", () => {
+    const rule = { path: "/a", connectionId: "nope" };
+    const input = {
+      clients: [client],
+      projects: [{ ...project, paths: [rule, rule] }],
+    };
+    expect(loadConfig(write(input)).projects).toEqual(input.projects);
+  });
+
   it("accepts a price of 0", () => {
     const prices = { m: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } };
     expect(loadConfig(write({ prices })).prices).toEqual(prices);
@@ -248,6 +307,19 @@ describe("updateConfig", () => {
     ).rejects.toBeInstanceOf(ConfigChangeError);
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it.each([
+    ["connection", withConn({ organization: "a/b" })],
+    ["duplicate id", { clients: [{ ...client, connections: [conn, conn] }] }],
+    ["repo", withRepo("r")],
+  ])("refuses a change that breaks the %s rule", async (_n, change) => {
+    const file = write({ port: 3000 });
+    const before = readFileSync(file, "utf8");
+    await expect(
+      updateConfig(file, (c) => ({ ...c, ...(change as Partial<Config>) })),
+    ).rejects.toBeInstanceOf(ConfigChangeError);
+    expect(readFileSync(file, "utf8")).toBe(before);
   });
 
   it.each([
