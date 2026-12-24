@@ -18,20 +18,20 @@ this text, this text wins.
 
 ## Data
 
-| Item                                                                                 | Source                                                                                                                 |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Session state (working, idle, waiting, ended, unknown)                               | [SPEC 5, Web API](../SPEC.md#web-api), `/api/sessions` `state`                                                         |
-| Session directory, branch, ticket                                                    | Web API, `path`, `branch`, `ticket`                                                                                    |
-| Session client and project                                                           | Web API, `clientId`, `projectId` (ids only, names from `GET /api/config`)                                              |
-| Last activity                                                                        | Web API, `lastTime`                                                                                                    |
-| Session tokens and estimated cost, last 24 hours                                     | Web API, session totals                                                                                                |
-| Usage: tokens (in, out, cache write, cache read), cost, unpriced models, active time | Web API, `/api/usage`                                                                                                  |
-| Assign action                                                                        | Web API, `POST /api/assign`                                                                                            |
-| Client names and colors, project names and colors, project list                      | [SPEC 10](../SPEC.md#10-configuration), Web API, `GET /api/config`                                                     |
-| Mascot on or off                                                                     | SPEC 10, `mascot`, `GET /api/config`                                                                                   |
-| Pull request items: kind, title, author, URL, time, repo                             | Web API, `GET /api/news`                                                                                               |
-| Read and unread                                                                      | Web API, `GET /api/news` `read`, `POST /api/read`                                                                      |
-| Provider poll failed                                                                 | Web API, `GET /api/news` `failedRepos`                                                                                 |
+| Item                                                                                 | Source                                                                    |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Session state (working, idle, waiting, ended, unknown)                               | [SPEC 5, Web API](../SPEC.md#web-api), `/api/sessions` `state`            |
+| Session directory, branch, ticket                                                    | Web API, `path`, `branch`, `ticket`                                       |
+| Session client and project                                                           | Web API, `clientId`, `projectId` (ids only, names from `GET /api/config`) |
+| Last activity                                                                        | Web API, `lastTime`                                                       |
+| Session tokens and estimated cost, last 24 hours                                     | Web API, session totals                                                   |
+| Usage: tokens (in, out, cache write, cache read), cost, unpriced models, active time | Web API, `/api/usage`                                                     |
+| Assign action                                                                        | Web API, `POST /api/assign`                                               |
+| Client names and colors, project names and colors, project list                      | [SPEC 10](../SPEC.md#10-configuration), Web API, `GET /api/config`        |
+| Mascot on or off                                                                     | SPEC 10, `mascot`, `GET /api/config`                                      |
+| Pull request items: kind, title, author, URL, time, repo                             | Web API, `GET /api/news`                                                  |
+| Read and unread                                                                      | Web API, `GET /api/news` `read`, `POST /api/read`                         |
+| Provider poll failed                                                                 | Web API, `GET /api/news` `failedRepos`                                    |
 
 Not used: "last looked" and hushing the owl. Read state answers "what changed", and
 the `mascot` setting turns the owl off.
