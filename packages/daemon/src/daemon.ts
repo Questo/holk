@@ -72,6 +72,8 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       log,
       store,
       getConfig: () => config,
+      // Empty at start, so every connection is `unchecked`.
+      tokenStates: new Map(),
       onHook: (e) => store.append(e),
       onHookSent: (cwd) => {
         const p = saveRoot(cwd)

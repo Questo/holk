@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
+  type CreateProvider,
   type HolkEvent,
   type HookKind,
   type HookPost,
   KINDS,
   type Kind,
+  type Provider,
   type ProviderBase,
+  type ProviderFailure,
 } from "./index.js";
 
 const base = {
@@ -93,6 +96,37 @@ describe("hook types", () => {
       sessionId: string;
       cwd: string;
     }>();
+  });
+});
+
+describe("provider types", () => {
+  it("matches the signatures of ADR 0007", () => {
+    expectTypeOf<ProviderFailure>().toEqualTypeOf<{
+      ok: false;
+      reason: "refused" | "failed";
+      message: string;
+    }>();
+    expectTypeOf<Provider>().toEqualTypeOf<{
+      check(signal: AbortSignal): Promise<{ ok: true } | ProviderFailure>;
+      poll(
+        repo: string,
+        since: number,
+        signal: AbortSignal,
+      ): Promise<{ ok: true; events: HolkEvent[] } | ProviderFailure>;
+    }>();
+    expectTypeOf<CreateProvider>().toEqualTypeOf<
+      (organization: string, token: string) => Provider
+    >();
+  });
+
+  it("rejects an unknown failure reason", () => {
+    const bad: ProviderFailure = {
+      ok: false,
+      // @ts-expect-error only "refused" or "failed"
+      reason: "timeout",
+      message: "m",
+    };
+    expect(bad.ok).toBe(false);
   });
 });
 
