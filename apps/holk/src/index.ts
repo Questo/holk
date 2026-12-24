@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { configDir, dataDir, openUrl, startTray } from "@holk/os";
+import {
+  configDir,
+  dataDir,
+  deleteToken,
+  getToken,
+  openUrl,
+  setToken,
+  startTray,
+} from "@holk/os";
+import { createAzureDevOps } from "@holk/providers";
 import { run } from "./cli.js";
 
 // Reads package.json at runtime. Bundling needs another way (later step).
@@ -21,4 +30,6 @@ process.exitCode = await run(process.argv.slice(2), {
   signal: ac.signal,
   startTray,
   openUrl,
+  keyring: { get: getToken, set: setToken, delete: deleteToken },
+  createProvider: createAzureDevOps,
 });

@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig, startDaemon } from "@holk/daemon";
+import { type DaemonOptions, loadConfig, startDaemon } from "@holk/daemon";
 import type { openUrl, startTray } from "@holk/os";
+import type { CreateProvider } from "@holk/shared";
 
 export type Ctx = {
   configDir: string;
@@ -15,6 +16,10 @@ export type Ctx = {
   startTray: typeof startTray;
   /** Required, so that a test cannot open a real browser. */
   openUrl: typeof openUrl;
+  /** Required, so that a test cannot reach the real keyring. */
+  keyring: NonNullable<DaemonOptions["keyring"]>;
+  /** Required, so that a test cannot call the real provider. */
+  createProvider: CreateProvider;
 };
 
 const USAGE = "Usage: holk <start|stop|status>\n";
@@ -25,6 +30,8 @@ async function start(c: Ctx, configPath: string): Promise<number> {
     configPath,
     dbPath: join(c.dataDir, "holk.db"),
     version: c.version,
+    keyring: c.keyring,
+    createProvider: c.createProvider,
   });
   c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
   const close = () => void daemon.close();
