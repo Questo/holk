@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   configDir,
   dataDir,
   deleteToken,
   getToken,
+  installUnit,
   openUrl,
+  planUnit,
   setToken,
   startNotifier,
   startTray,
+  startUnit,
 } from "@holk/os";
 import { createAzureDevOps } from "@holk/providers";
 import { run } from "./cli.js";
@@ -22,6 +28,22 @@ const { version } = JSON.parse(
 const ac = new AbortController();
 process.on("SIGINT", () => ac.abort());
 process.on("SIGTERM", () => ac.abort());
+
+async function ask(question: string): Promise<string | undefined> {
+  // Without a terminal on stdout, the user cannot see what to confirm.
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return undefined;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await new Promise((resolve) => {
+      // Ctrl+C and Ctrl+D close without an answer.
+      rl.on("SIGINT", () => rl.close());
+      rl.once("close", () => resolve(""));
+      rl.question(question, resolve);
+    });
+  } finally {
+    rl.close();
+  }
+}
 
 process.exitCode = await run(process.argv.slice(2), {
   configDir: configDir(),
@@ -37,4 +59,10 @@ process.exitCode = await run(process.argv.slice(2), {
   startNotifier,
   keyring: { get: getToken, set: setToken, delete: deleteToken },
   createProvider: createAzureDevOps,
+  settingsPath: join(homedir(), ".claude", "settings.json"),
+  nodePath: process.execPath,
+  distDir: fileURLToPath(new URL(".", import.meta.url)),
+  env: process.env,
+  ask,
+  autostart: { planUnit, installUnit, startUnit },
 });
