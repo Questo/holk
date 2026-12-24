@@ -1,5 +1,5 @@
 // Covers: packages/daemon/src/log-reader.ts (scanLogs), with parse-log-line.ts and store.ts.
-// Synced to the working tree on branch issue-38-get-api-sessions, based on main ce23857 (issue #38: store.ts adds hooks()).
+// Synced to the working tree on branch issue-105-store-provider-events, based on main a393cff (issue #105: store.ts adds appendAll() and newestPrTime()).
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
