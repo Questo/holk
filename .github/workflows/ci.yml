@@ -18,6 +18,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      # without it keyring.test.ts and holk-start.test.ts skip
+      - run: sudo apt-get update && sudo apt-get install -y gnome-keyring
       - run: pnpm install --frozen-lockfile
       # build first: pack.test.ts needs dist
       - run: pnpm build
