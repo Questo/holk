@@ -12,6 +12,7 @@ Add one line here for each new ADR.
 - [0002](0002-event-types.md): `@holk/shared` holds the event types and one `const` array of kinds.
 - [0003](0003-node-type-definitions.md): Node type definitions come from `@types/node` in the root.
 - [0004](0004-bundle-holk-package.md): `rolldown` bundles the workspace into the `holk` package.
+- [0005](0005-system-tray.md) (accepted): the tray uses built-in OS facilities, no tray package.
 
 ## When an ADR is required
 

@@ -295,9 +295,8 @@ Decided by the user:
 Other gaps:
 
 - The brief says the sprite sheet is a 4 x 4 grid with four poses.
-  `prototypes/owl.png` (sharing it in the product is still open, see SPEC 15) is 6 x 5 with idle, head tilt, walk, hop and fly. Its background
+  `prototypes/owl.png` (it may be shipped, see [ADR 0005](../adr/0005-system-tray.md)) is 6 x 5 with idle, head tilt, walk, hop and fly. Its background
   is transparent.
-- Whether the sprites may be shared is open ([SPEC 15](../SPEC.md#15-open-items)).
 - The mascot is build step 7 and the dashboard step 6
   ([SPEC 13](../SPEC.md#13-build-order)). The layout works without the owl until then.
 - Sessions have no name in the API. The row uses project and directory.

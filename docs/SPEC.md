@@ -65,8 +65,9 @@ one npm package (`holk`).
 - **Store**: SQLite. Append-only raw events. Totals are computed from events.
 - **Web app**: local dashboard and settings UI, served by the daemon.
 - **Notifier**: OS desktop notifications.
-- **Tray** (optional): a small icon with a menu. It runs as a thin layer. If it fails
-  or the desktop has no tray, the daemon keeps running.
+- **Tray** (optional): a small icon with the menu items "Open dashboard" and "Quit".
+  It runs as a thin layer. On Windows and macOS it runs in a small helper process. If it
+  fails or the desktop has no tray, the daemon keeps running.
 
 OS-specific code (notifications, keyring, paths, autostart, tray) sits in small
 separate modules.
@@ -294,7 +295,7 @@ project, with back-off on errors and rate limits.
 - All other events appear in the dashboard only.
 - A click opens the PR or comment URL in the default browser. Where the OS cannot
   report clicks, the notification opens the dashboard item.
-- The tray menu can pause notifications for 1 hour.
+- The tray menu can pause notifications for 1 hour (a later step).
 
 ## 10. Configuration
 
@@ -419,10 +420,11 @@ Not verified:
 - Tray support on other desktops. GNOME needs the AppIndicator extension.
 - The log format on other machines or other Claude Code versions. Treat it as an
   unstable, unofficial format. The reader must skip entries it cannot parse.
-- Bundling the workspace into one npm package. Native modules (keyring and tray)
+- Bundling the workspace into one npm package. The native keyring module
   may not bundle cleanly.
+- The tray on Windows and macOS.
 - Package name `holk` is free on npm. No trademark or domain check was done.
 
 ## 15. Open items
 
-- Whether the mascot sprites may be shared with other users.
+- None.
