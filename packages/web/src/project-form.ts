@@ -3,6 +3,7 @@
 import {
   ApiError,
   type Client,
+  deleteProject,
   type Project,
   readFolder,
   saveConfig,
@@ -24,7 +25,7 @@ import {
   samePath,
   toSaveBody,
 } from "./project-draft.js";
-import type { FieldError, Form, State } from "./screen.js";
+import type { FieldError, Form, State, Step } from "./screen.js";
 import { previewHtml } from "./ticket.js";
 
 type ProjectForm = {
@@ -37,6 +38,8 @@ type ProjectForm = {
   errors: FieldError[];
   saveError: string;
   reset: boolean;
+  deleting?: boolean;
+  deleteError?: string;
 };
 
 const PATH_FIELD = /^paths\.(\d+)\.(path|connectionId|repo)$/;
@@ -85,6 +88,44 @@ function check(app: State, draft: ProjectDraft): FieldError[] {
       });
   }
   return errors;
+}
+
+/** Last in the edit form. Only a project that is saved empty can be deleted. */
+function deleteView({ saved, deleting }: ProjectForm, busy: boolean): Html {
+  if (!saved) return html``;
+  return saved.paths?.length
+    ? html`<p class="hint">To delete this project, remove its folders and save.</p>`
+    : html`<p class="buttons"><button type="button" class="button plain" name="delete" data-act="delete"${busy ? " disabled" : ""}>${deleting ? "Deleting..." : "Delete project"}</button></p>`;
+}
+
+/** The saved name and client, not what is typed. */
+function askDelete(s: ProjectForm, saved: Project): Step<ProjectForm> {
+  const state = { ...s, saveError: "", deleteError: "" };
+  return {
+    state: s,
+    confirm: {
+      ask: `Delete ${saved.name}? This cannot be undone.`,
+      busy: { ...state, deleting: true },
+      run: async () => {
+        try {
+          await deleteProject(saved.id);
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err;
+          return {
+            state: { ...state, deleteError: err.message },
+            focus: "delete",
+          };
+        }
+        return {
+          state,
+          done: {
+            message: `Done. ${saved.name} is deleted.`,
+            rowKey: `client:${saved.clientId}`,
+          },
+        };
+      },
+    },
+  };
 }
 
 function formView(s: ProjectForm, draft: ProjectDraft, busy: boolean): Html {
@@ -142,7 +183,9 @@ ${input("Check pull requests every (minutes)", "pollMinutes", draft.pollMinutes,
 </div></details>
 </div>
 ${s.saveError ? html`<p class="error" role="alert">Could not save: ${s.saveError}</p>` : ""}
-<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy ? "Saving..." : s.saved ? "Save" : "Add project"}</button>${CANCEL}</p>
+${s.deleteError ? html`<p class="error" role="alert">Could not delete: ${s.deleteError}</p>` : ""}
+<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy && !s.deleting ? "Saving..." : s.saved ? "Save" : "Add project"}</button>${CANCEL}</p>
+${deleteView(s, busy)}
 </form>`;
 }
 
@@ -238,6 +281,7 @@ export const projectForm: Form<ProjectForm> = {
   act: (s, action) => {
     const { draft } = s;
     if (!draft) return { state: s };
+    if (action === "delete" && s.saved) return askDelete(s, s.saved);
     if (action === "add-connection") {
       const { client, focus } = addConnection(draft.client);
       return { state: { ...s, draft: { ...draft, client } }, focus };
@@ -262,7 +306,7 @@ export const projectForm: Form<ProjectForm> = {
     const { app, draft } = s;
     if (!draft) return { state: s };
     const errors = check(app, draft);
-    const state = { ...s, errors, saveError: "" };
+    const state = { ...s, errors, saveError: "", deleteError: "" };
     if (errors.length) return { state, focus: firstInvalid(state) };
 
     // shortcut: the whole entry is replaced, so a folder assigned from another tab

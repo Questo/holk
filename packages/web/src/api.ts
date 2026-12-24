@@ -194,6 +194,10 @@ export const assignPath = (path: string, projectId: string) =>
 export const readFolder = (path: string) =>
   post("/api/folder", { path }) as Promise<Folder>;
 
+export async function deleteProject(projectId: string): Promise<void> {
+  await post("/api/delete", { projectId });
+}
+
 export async function saveConfig(body: SaveBody): Promise<void> {
   await post("/api/config", body);
 }
