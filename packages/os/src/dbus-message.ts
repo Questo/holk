@@ -164,22 +164,29 @@ function read(reader: Reader, type: string): unknown {
     if (bytes[start + length] !== 0) throw new DbusError("string without NUL");
     return bytes.toString("utf8", start, start + length);
   }
+  // Nesting comes from the sender, so bound the recursion.
+  if (++reader.depth > MAX_DEPTH) {
+    throw new DbusError("containers nested too deep");
+  }
+  const value = readContainer(reader, type);
+  reader.depth--;
+  return value;
+}
+
+// A variant, array, struct or dict entry. The caller has aligned the reader.
+function readContainer(reader: Reader, type: string): unknown {
+  const code = type.charAt(0);
   if (code === "v") {
-    // Nesting comes from the sender, so bound the recursion.
-    if (++reader.depth > MAX_DEPTH) {
-      throw new DbusError("variants nested too deep");
-    }
     const signature = read(reader, "g") as string;
     const types = split(signature);
     if (types.length !== 1) {
       throw new DbusError("variant without exactly one type");
     }
     const [value] = readAll(reader, types);
-    reader.depth--;
     return { signature, value };
   }
   if (code === "a") {
-    const length = uint32();
+    const length = read(reader, "u") as number;
     const element = type.slice(1);
     skipPad(reader, alignment(element.charAt(0)));
     const end = reader.at + length;

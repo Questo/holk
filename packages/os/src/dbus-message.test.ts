@@ -189,6 +189,35 @@ describe("a broken message", () => {
   const nested = (depth: number) =>
     variant(hex(`${"017600".repeat(depth)} 01 79 00 00`));
 
+  // `depth` containers around one byte. The encoder has no depth limit.
+  const containers = (depth: number, open: string, close: string) => {
+    let value: unknown = 1;
+    for (let i = 0; i < depth; i++) value = [value];
+    const signature = `${open.repeat(depth)}y${close.repeat(depth)}`;
+    return encodeMessage({ ...REPLY, signature, body: [value] });
+  };
+
+  it("counts arrays and structs toward the depth of 64", () => {
+    for (const [open, close] of [
+      ["a", ""],
+      ["(", ")"],
+    ] as const) {
+      expect(decodeMessage(containers(64, open, close))).not.toBe("need more");
+      expect(() => decodeMessage(containers(65, open, close))).toThrow(
+        DbusError,
+      );
+    }
+  });
+
+  // 64 variants of 127 structs each would overflow the stack without the limit.
+  it("throws, not crashes, on structs nested inside nested variants", () => {
+    const signature = `${"(".repeat(127)}v${")".repeat(127)}`;
+    // Signature length 255, the signature, NUL, then padding to the struct.
+    const level = `ff ${Buffer.from(signature).toString("hex")} 00 ${"00".repeat(7)}`;
+    const bytes = variant(hex(`${level.repeat(64)} 01 79 00 00`));
+    expect(() => decodeMessage(bytes)).toThrow(DbusError);
+  });
+
   // The body starts 4 or 8 bytes before the end.
   const badBody = (
     signature: string,
