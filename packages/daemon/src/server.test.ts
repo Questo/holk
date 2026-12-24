@@ -21,6 +21,7 @@ const noHook = {
   onHook: () => {},
   onHookSent: () => {},
   onAssign: async () => "",
+  onSave: async () => {},
   ...noUsage,
 };
 
@@ -319,6 +320,7 @@ describe("POST /api/hook", () => {
         onHook,
         onHookSent,
         onAssign: noHook.onAssign,
+        onSave: noHook.onSave,
       }),
     );
     const post = (body: string, headers: Record<string, string> = {}) =>

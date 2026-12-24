@@ -63,6 +63,12 @@ describe("packed tarball", () => {
     expect(existsSync(join(installed(), "dist", "holk.js"))).toBe(true);
   });
 
+  it("has the keyring and the Azure DevOps provider inside holk.js", () => {
+    const code = readFileSync(join(installed(), "dist", "holk.js"), "utf8");
+    expect(code).toContain("org.freedesktop.secrets");
+    expect(code).toContain("https://dev.azure.com/");
+  });
+
   it("installed bin has the execute bit", () => {
     const bin = join(dir, "install", "node_modules", ".bin", "holk");
     expect(statSync(bin).mode & 0o111).not.toBe(0);
