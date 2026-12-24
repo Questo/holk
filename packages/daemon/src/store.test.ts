@@ -387,6 +387,55 @@ describe("append", () => {
   });
 });
 
+describe("appendAll", () => {
+  it("skips existing dedup keys and stores the rest", () => {
+    const store = openStore(newPath());
+    store.append(ev("a"));
+    store.appendAll([ev("a", 2), ev("b", 3), ev("b", 4), ev("c", 5)]);
+    expect(store.count()).toEqual(3);
+    expect(store.count("time IN (1, 3, 5)")).toEqual(3);
+    store.close();
+  });
+
+  it("stores nothing and throws if one event fails, then still inserts", () => {
+    const store = openStore(newPath());
+    const bad = { ...ev("bad"), time: null } as unknown as HolkEvent;
+    expect(() => store.appendAll([ev("a"), bad, ev("c")])).toThrow(/NOT NULL/);
+    expect(store.count()).toEqual(0);
+    store.append(ev("d"));
+    store.appendAll([ev("e")]);
+    expect(store.count()).toEqual(2);
+    store.close();
+  });
+
+  it("changes nothing for an empty list", () => {
+    const store = openStore(newPath());
+    store.append(ev("a"));
+    store.appendAll([]);
+    expect(store.count()).toEqual(1);
+    store.close();
+  });
+});
+
+describe("newestPrTime", () => {
+  const pr = (kind: HolkEvent["kind"], repo: string, time: number) =>
+    ({ ...ev(null, time), kind, repo }) as HolkEvent;
+
+  it("returns the newest pr.* time of one repo, or null", () => {
+    const store = openStore(newPath());
+    expect(store.newestPrTime("o/p/r")).toBeNull();
+    store.appendAll([
+      pr("pr.closed", "o/p/r", 7),
+      pr("pr.comment", "o/p/r", 3),
+      pr("pr.vote", "o/p/other", 50),
+      pr("session.idle", "o/p/r", 90),
+    ]);
+    expect(store.newestPrTime("o/p/r")).toEqual(7);
+    expect(store.newestPrTime("o/p/none")).toBeNull();
+    store.close();
+  });
+});
+
 describe("read queries", () => {
   const e = (
     kind: HolkEvent["kind"],

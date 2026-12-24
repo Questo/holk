@@ -15,6 +15,8 @@ function write(content: unknown): string {
   return p;
 }
 
+const conn = { id: "k", provider: "azure-devops", organization: "org" };
+
 describe("loadConfig (integration)", () => {
   it("returns defaults for a missing file", () => {
     expect(loadConfig(join(dir, "none.json"))).toEqual({
@@ -35,7 +37,7 @@ describe("loadConfig (integration)", () => {
       activeGapMinutes: 10,
       mascot: false,
       prices: { m: { input: 1, output: 2, cacheWrite: 3, cacheRead: 4 } },
-      clients: [{ id: "c", name: "C", connections: [{ id: "k" }] }],
+      clients: [{ id: "c", name: "C", connections: [conn] }],
       projects: [
         { id: "p", clientId: "c", name: "P", paths: [{ path: "/x" }] },
       ],
@@ -95,7 +97,25 @@ describe("loadConfig (integration)", () => {
   }
 
   it("accepts optional nested fields omitted", () => {
-    const c = { clients: [{ id: "c", name: "C", connections: [{ id: "k" }] }] };
+    const c = { clients: [{ id: "c", name: "C", connections: [conn] }] };
+    expect(() => loadConfig(write(c))).not.toThrow();
+  });
+
+  it("loads the connectionId of another client", () => {
+    const c = {
+      clients: [
+        { id: "a", name: "A", connections: [conn] },
+        { id: "b", name: "B" },
+      ],
+      projects: [
+        {
+          id: "p",
+          clientId: "b",
+          name: "P",
+          paths: [{ path: "/x", connectionId: "k" }],
+        },
+      ],
+    };
     expect(() => loadConfig(write(c))).not.toThrow();
   });
 
