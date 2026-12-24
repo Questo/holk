@@ -1,0 +1,236 @@
+import { describe, expect, it } from "vitest";
+import type { Config, Session } from "./api.js";
+import type { Dash } from "./dashboard-model.js";
+import { dashboardSay } from "./dashboard-say.js";
+
+const MIN = 60_000;
+const now = 100 * MIN;
+
+const session = (id: string, more: Partial<Session> = {}): Session => ({
+  id,
+  state: "waiting",
+  path: `/w/${id}`,
+  branch: null,
+  clientId: "a",
+  projectId: "p1",
+  ticket: null,
+  firstTime: 0,
+  lastTime: now - 19 * MIN,
+  input: 0,
+  output: 0,
+  cacheWrite: 0,
+  cacheRead: 0,
+  cost: null,
+  unpricedModels: [],
+  activeMs: 0,
+  ...more,
+});
+
+const config: Config = {
+  mascot: true,
+  clients: [{ id: "a", name: "Acme", color: "Red" }],
+  projects: [
+    { id: "p1", clientId: "a", name: "Shop" },
+    { id: "p2", clientId: "a", name: "Portal", color: "Blue" },
+  ],
+};
+
+const loose = { clientId: null, projectId: null };
+
+const dash = (more: Partial<Dash> = {}): Dash => ({
+  now,
+  online: true,
+  config,
+  sessions: [session("s1")],
+  sessionsError: "",
+  usage: null,
+  usageError: "",
+  days: 1,
+  picked: null,
+  done: null,
+  copy: "",
+  ...more,
+});
+
+const of = (more: Partial<Session>) =>
+  dashboardSay(dash({ sessions: [session("s1", more)], picked: "s1" }));
+
+describe("dashboardSay about a row", () => {
+  it.each([
+    [{}, "Shop has waited for you for 19 min.", "tilt", "Red", 1],
+    [
+      { projectId: "p2" },
+      "Portal has waited for you for 19 min.",
+      "tilt",
+      "Blue",
+      1,
+    ],
+    [{ ...loose }, "s1 has waited 19 min. Which project is it?", "tilt", "", 1],
+    [
+      { state: "running" },
+      "Shop is working. Nothing for you to do.",
+      "calm",
+      "Red",
+      0,
+    ],
+    [{ state: "idle" }, "Shop has been idle for 19 min.", "calm", "Red", 0],
+    [{ state: "ended" }, "Shop ended 19 min ago.", "calm", "Red", 0],
+    [
+      { state: "ended", lastTime: now },
+      "Shop ended 0 min ago.",
+      "calm",
+      "Red",
+      0,
+    ],
+    [{ state: "unknown" }, "The state of Shop is unknown.", "calm", "Red", 0],
+  ] as const)("says %j", (more, words, pose, color, count) => {
+    expect(of(more)).toMatchObject({ words, pose, color, count });
+  });
+});
+
+const copy =
+  '<button type="button" class="button" data-act="copy">Copy path</button>';
+
+describe("actions", () => {
+  it("gives an unassigned row the assign list", () => {
+    const { text } = of(loose).actions;
+    expect(text).toContain('<select name="assign:/w/s1"');
+    expect(text).not.toContain("data-act");
+  });
+
+  it.each([
+    ["", copy],
+    ["copied", `${copy}<span>Copied</span>`],
+    ["failed", `${copy}<span>Could not copy the path.</span>`],
+  ] as const)("copies the path, state %j", (state, text) => {
+    expect(dashboardSay(dash({ copy: state })).actions.text).toBe(text);
+  });
+
+  it.each([[{ path: null }], [{ path: null, ...loose }]])(
+    "has no action without a path: %j",
+    (more) => {
+      expect(of(more).actions.text).toBe("");
+    },
+  );
+});
+
+describe("Next", () => {
+  const sessions = [
+    session("late", { lastTime: 2 }),
+    session("run", { state: "running" }),
+    session("early", { lastTime: 1 }),
+  ];
+  const next = (id: string, label: string) =>
+    `<button type="button" class="button plain" data-pick="${id}">${label}</button>`;
+
+  it.each([
+    [null, next("late", "Next 1 of 2")],
+    ["late", next("early", "Next 2 of 2")],
+    ["run", next("early", "Next")],
+  ])("follows the actions when %j is picked", (picked, button) => {
+    const { text } = dashboardSay(dash({ sessions, picked })).actions;
+    expect(text).toBe(`${copy}${button}`);
+  });
+
+  it("is absent with nothing else to show", () => {
+    expect(of({}).actions.text).toBe(copy);
+  });
+});
+
+describe("after an assign", () => {
+  const done = { directory: "/w/csv", project: "Shop", pulls: true };
+
+  it.each([
+    [true, "Done. csv now belongs to Shop."],
+    [
+      false,
+      "Done. csv now belongs to Shop. I can't read pull requests there, so I only count your AI use.",
+    ],
+  ])("says so, pulls %j", (pulls, words) => {
+    const say = dashboardSay(dash({ done: { ...done, pulls } }));
+    expect(say).toMatchObject({ words, pose: "happy", count: 1 });
+    expect(say.actions.text).toBe("");
+  });
+});
+
+describe("with no row", () => {
+  const busy = session("r", { state: "running" });
+
+  it.each([
+    [[], "Nothing needs you. 0 sessions are working."],
+    [[busy], "Nothing needs you. 1 session is working."],
+    [
+      [busy, session("q", { state: "running" })],
+      "Nothing needs you. 2 sessions are working.",
+    ],
+  ])("rests (%#)", (sessions, words) => {
+    const say = dashboardSay(dash({ sessions }));
+    expect(say).toMatchObject({ words, pose: "asleep", color: "", count: 0 });
+    expect(say.actions.text).toBe("");
+  });
+
+  it("greets without projects", () => {
+    const say = dashboardSay(
+      dash({ sessions: [], config: { ...config, projects: [] } }),
+    );
+    expect(say.words).toBe(
+      "Hi, I'm Pellet. Pick a folder, and I'll read the project from its git remote.",
+    );
+    expect(say.actions.text).toBe(
+      '<a class="button" href="clients.html#add">Add your first project</a>',
+    );
+  });
+
+  it.each<Partial<Dash>>([
+    { sessions: [], sessionsError: "boom" },
+    { sessions: null },
+    { sessions: null, sessionsError: "boom" },
+    { sessions: [], config: null },
+  ])("says nothing it does not know: %j", (more) => {
+    expect(dashboardSay(dash(more)).words).toBe("");
+  });
+
+  it("talks about the first waiting row when the picked one is gone", () => {
+    expect(dashboardSay(dash({ picked: "gone" })).words).toBe(
+      "Shop has waited for you for 19 min.",
+    );
+  });
+});
+
+describe("review findings", () => {
+  const bare = { ...config, projects: [] };
+
+  it("greets on a new install while a session waits", () => {
+    const sessions = [session("s1", loose)];
+    const say = dashboardSay(dash({ config: bare, sessions, picked: "s1" }));
+    expect(say).toMatchObject({ pose: "calm", color: "", count: 1 });
+    expect(say.words).toMatch(/^Hi, I'm Pellet\./);
+    expect(say.actions.text).toContain("Add your first project");
+    expect(say.actions.text).not.toContain("<button");
+  });
+
+  it.each([
+    ["s1", "Red"],
+    ["gone", ""],
+    [null, ""],
+  ])("paints done from the picked row %j", (picked, color) => {
+    const done = { directory: "/w/s1", project: "Shop", pulls: true };
+    expect(dashboardSay(dash({ done, picked })).color).toBe(color);
+  });
+});
+
+describe("offline", () => {
+  const two = [session("s1"), session("s2")];
+
+  it("is calm with every button disabled", () => {
+    const say = dashboardSay(dash({ online: false, sessions: two }));
+    expect(say.pose).toBe("calm");
+    expect(say.actions.text.match(/<button[^>]* disabled>/g)).toHaveLength(2);
+  });
+
+  it("disables the assign list", () => {
+    const sessions = [session("s1", loose)];
+    const say = dashboardSay(dash({ online: false, sessions }));
+    expect(say.actions.text).toContain('<select name="assign:/w/s1" disabled ');
+  });
+});

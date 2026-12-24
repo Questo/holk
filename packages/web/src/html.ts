@@ -37,6 +37,13 @@ export const COLORS: Record<string, string> = {
   Slate: "#59626E",
 };
 
+export type Hole = "eyes" | "dark" | "boarded" | "dashed";
+
+const INSIDE: Partial<Record<Hole, Html>> = {
+  eyes: html`<circle cx="11" cy="21" r="2"/><circle cx="17" cy="21" r="2"/>`,
+  boarded: html`<path class="board" d="M8 21H20"/>`,
+};
+
 /** The small nesting box. The entry sets `--paint` from `data-paint` (ADR 0008). */
-export const nestBox = (color: string, lit: boolean): Html =>
-  html`<svg class="box${lit ? " lit" : ""}"${color ? html` data-paint="${color}"` : ""} viewBox="0 0 28 34" aria-hidden="true"><path class="front" d="M3 11 14 4 25 11V33H3Z"/><circle class="hole" cx="14" cy="21" r="7"/><path class="roof" d="M14 0 28 9V13L14 4 0 13V9Z"/></svg>`;
+export const nestBox = (color: string, lit: boolean, hole?: Hole): Html =>
+  html`<svg class="box${lit ? " lit" : ""}${hole ? html` ${hole}` : ""}"${color ? html` data-paint="${color}"` : ""} viewBox="0 0 28 34" aria-hidden="true"><path class="front" d="M3 11 14 4 25 11V33H3Z"/><circle class="hole" cx="14" cy="21" r="7"/>${hole && INSIDE[hole]}<path class="roof" d="M14 0 28 9V13L14 4 0 13V9Z"/></svg>`;
