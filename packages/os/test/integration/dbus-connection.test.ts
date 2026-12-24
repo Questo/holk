@@ -44,7 +44,11 @@ describe.skipIf(missing)("connectDbus on a private dbus-daemon", () => {
         "--print-address",
         `--address=unix:path=${join(dir, "bus")}`,
       ],
-      { stdio: ["ignore", "pipe", "inherit"] },
+      // Only PATH and the temporary HOME: no DISPLAY or XDG_* of the user.
+      {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
     );
     const [line] = await once(daemon.stdout as NodeJS.ReadableStream, "data");
     env = { DBUS_SESSION_BUS_ADDRESS: String(line).trim() };

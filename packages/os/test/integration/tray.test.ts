@@ -31,8 +31,9 @@ describe.skipIf(missing || process.platform !== "linux")(
           "--print-address",
           `--address=unix:path=${join(dir, "bus")}`,
         ],
+        // Only PATH and the temporary HOME: no DISPLAY or XDG_* of the user.
         {
-          env: { PATH: process.env.PATH },
+          env: { PATH: process.env.PATH, HOME: process.env.HOME },
           stdio: ["ignore", "pipe", "inherit"],
         },
       );
