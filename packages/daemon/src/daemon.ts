@@ -5,6 +5,7 @@ import { assignPath } from "./assign.js";
 import { type Config, loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
+import { createPoller } from "./poller.js";
 import { createRootSaver } from "./projects.js";
 import { saveConfig } from "./save.js";
 import { startServer } from "./server.js";
@@ -40,6 +41,13 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   let stop: () => Promise<void> = async () => {};
   const saveRoot = createRootSaver(store);
   const checker = createTokenChecker(log, o.createProvider);
+  const poller = createPoller(
+    log,
+    store,
+    checker.states,
+    o.keyring,
+    o.createProvider,
+  );
   /** A token state belongs to one organization, so a changed one forgets it. */
   const swapConfig = (next: Config) => {
     const connections = (c: Config) =>
@@ -73,6 +81,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
         try {
           closing = true;
           checker.close();
+          poller.close();
           clearInterval(timer);
           await server?.close();
           await inFlight;
@@ -107,6 +116,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
         const p = assignPath(o.configPath, store, path, projectId).then((r) => {
           // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
           swapConfig(r.config);
+          poller.sync(config);
           return r.path;
         });
         pending.add(p);
@@ -121,6 +131,10 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           checker.lost,
         ).then((next) => {
           swapConfig(next);
+          poller.sync(
+            next,
+            body.tokens?.map((t) => t.id),
+          );
           return () => body.tokens?.forEach(checker.check);
         });
         pending.add(p);
@@ -136,6 +150,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   if (!closing) {
     timer = setInterval(tick, o.scanIntervalMs ?? 2000);
     tick();
+    poller.sync(config);
   }
   log.info(`started ${configSummary(config)}`);
   return { port: server.port, stopped, close: stop };
