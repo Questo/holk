@@ -23,7 +23,8 @@ function selectorsOf(el: HTMLElement): string[] {
   // Many rows have a "Mark read", so the item comes before the act.
   if (read) {
     // A title link loses `data-read` once read, so its `href` is tried too.
-    const own = quoted("data-read", read) + (act ? quoted("data-act", act) : "");
+    const own =
+      quoted("data-read", read) + (act ? quoted("data-act", act) : "");
     return href ? [own, quoted("href", href)] : [own];
   }
   if (act) return [quoted("data-act", act)];
