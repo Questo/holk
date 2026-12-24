@@ -122,24 +122,16 @@ The page is the nesting box. Its parts carry meaning, they are not decoration.
 - **Paint.** The large box takes the client color of the row Pellet talks about. Each
   row has a small box in its own client color. Unassigned is bare wood.
 - **Hole.** Lamp light in the hole means "needs you", in the large box and in the rows.
-- **Wordmark.** The "o" in the logo is the hole.
+- **Wordmark.** The "o" in the logo is the hole, always lit.
 
-Text never sits on the paint. The one exception is the count in the hole when the
-mascot is off. The page around the box is quiet: a cool grey, thin rules, no cards.
+Text never sits on the paint. When the mascot is off, the count sits in the hole. The
+page around the box is quiet: a cool grey, thin rules, no cards.
 
-| Token                  | Light     | Dark      |
-| ---------------------- | --------- | --------- |
-| page                   | `#dfe9ec` | `#0f1a22` |
-| sheet (bubble, picked) | `#f8fbfb` | `#17252f` |
-| text                   | `#1d2a2e` | `#e6eef0` |
-| muted text             | `#4b5d62` | `#9fb3ba` |
-| rules                  | `#c3d2d6` | `#2a3c47` |
-| wood (unassigned)      | `#b98a52` | `#96703f` |
-| roof                   | `#3a2c22` | `#594436` |
-| lamp (needs you)       | `#ffc545` | `#ffc545` |
+Color values and rules are in the [design system](design-system.md).
 
 Lamp also fills the main button in the bubble. In dark mode the paint is slightly
-dimmed. The bubble has stepped corners in 4 px squares, like the sprite.
+dimmed, and each box and its roof have a thin outline in the muted text color. The bubble
+has stepped corners in 4 px squares, like the sprite.
 
 All text uses Familjen Grotesk, served locally (OFL, the file is in `prototypes/fonts/`),
 with tabular figures.
@@ -160,7 +152,8 @@ The small box differs by what is in the hole, and always has a word beside it:
   95 px in a narrow window). It never covers content and never pops up.
 - The bubble is real text. Pellet says nothing that the rows do not show.
 - The queue is the "Needs you" rows in list order. The bubble starts at the first, the
-  most urgent. The row he talks about is marked in the list.
+  most urgent. The row he talks about has the sheet background and a 4 px bar
+  in the text color on its left edge.
 - "Next" shows the following row and wraps to the first. It changes nothing else.
 - Clicking any row, also a session that needs nothing, makes him talk about that row.
 - A poll never swaps the row in the bubble while it is still on the page. When it
@@ -269,11 +262,13 @@ Singular forms apply when a count is 1. The text is the same with the owl on or 
 
 ## Accessibility
 
-- Text contrast 4.5:1 or more, marks and borders 3:1 or more, in both modes. The text
+- Text contrast 4.5:1 or more, marks and borders 3:1 or more, in both modes. A mark may
+  be lower if text beside it says the same ([design system](design-system.md#rules)). The text
   tokens pass on page and sheet. The lowest is 5.5:1. Text on lamp is dark.
 - Client colors are chosen by the user. Never put text on them. The box always comes
-  with the client name, or "Unassigned", in text. The hole and roof keep the small box
-  readable in any color.
+  with the client name, or "Unassigned", in text. The roof, and the outline in dark
+  mode, keep the shape of the small box readable in any color. The word beside it gives
+  the state.
 - State has a shape and a word. Unread also has bold title text and the screen-reader
   text "unread".
 - "Next" keeps focus, and the new bubble text is announced politely. A poll does not
@@ -300,7 +295,7 @@ Decided by the user:
 Other gaps:
 
 - The brief says the sprite sheet is a 4 x 4 grid with four poses.
-  `prototypes/owl.png` (not in the repo, see SPEC 15) is 6 x 5 with idle, head tilt, walk, hop and fly. Its background
+  `prototypes/owl.png` (sharing it in the product is still open, see SPEC 15) is 6 x 5 with idle, head tilt, walk, hop and fly. Its background
   is transparent.
 - Whether the sprites may be shared is open ([SPEC 15](../SPEC.md#15-open-items)).
 - The mascot is build step 7 and the dashboard step 6
