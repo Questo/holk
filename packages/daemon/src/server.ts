@@ -15,7 +15,14 @@ import { type Config, ConfigInvalidError } from "./config.js";
 import { readFolder } from "./folder.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
-import { BadFieldError, parseSave, type SaveBody } from "./save.js";
+import {
+  BadFieldError,
+  type DeleteBody,
+  NotEmptyError,
+  parseDelete,
+  parseSave,
+  type SaveBody,
+} from "./save.js";
 import { sessionRows } from "./sessions.js";
 import type { Store } from "./store.js";
 import { KeyringUnavailableError } from "./tokens.js";
@@ -51,6 +58,8 @@ export type ServerOptions = {
   ) => Promise<Omit<Awaited<ReturnType<typeof assignPath>>, "config">>;
   /** Saves the body of POST /api/config. A returned function runs after the 204. */
   onSave: (body: SaveBody) => Promise<unknown>;
+  /** Deletes the entry of POST /api/delete. */
+  onDelete: (body: DeleteBody) => Promise<unknown>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
 };
@@ -224,7 +233,8 @@ export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
-  const { store, getConfig, tokenStates, onSave, now = Date.now } = opts;
+  const { store, getConfig, tokenStates, onSave, onDelete } = opts;
+  const { now = Date.now } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -304,14 +314,20 @@ export function startServer(
     }
   }
 
-  async function handleSave(req: IncomingMessage, res: ServerResponse) {
+  /** Runs one config write. */
+  async function handleWrite(
+    req: IncomingMessage,
+    res: ServerResponse,
+    name: string,
+    write: (body: string) => Promise<unknown>,
+  ) {
     const body = await readBody(req, MAX_BODY);
     if (body === null) {
       res.setHeader("connection", "close");
       return json(res, 413, { error: "Body too large" });
     }
     try {
-      const after = await onSave(parseSave(body));
+      const after = await write(body);
       res.writeHead(204).end();
       // Not on "finish": it never fires if the client has gone.
       if (typeof after === "function") after();
@@ -321,6 +337,7 @@ export function startServer(
       }
       if (
         err instanceof DuplicateRuleError ||
+        err instanceof NotEmptyError ||
         err instanceof ConfigInvalidError
       ) {
         return json(res, 409, { error: err.message });
@@ -328,7 +345,7 @@ export function startServer(
       if (err instanceof KeyringUnavailableError) {
         return json(res, 503, { error: err.message });
       }
-      log.error(`config save failed: ${msg(err)}`);
+      log.error(`${name} failed: ${msg(err)}`);
       return json(res, 500, { error: "Internal error" });
     }
   }
@@ -423,6 +440,13 @@ export function startServer(
       }
       return void handleFolder(req, res);
     }
+    if (path === "/api/delete") {
+      if (req.method !== "POST") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      const remove = (body: string) => onDelete(parseDelete(body));
+      return void handleWrite(req, res, "delete", remove);
+    }
     if (path === "/api/usage") {
       if (req.method !== "GET") {
         return json(res, 405, { error: "Method not allowed" });
@@ -436,7 +460,10 @@ export function startServer(
       return handleSessions(req.url ?? "", res);
     }
     if (path === "/api/config") {
-      if (req.method === "POST") return void handleSave(req, res);
+      if (req.method === "POST") {
+        const save = (body: string) => onSave(parseSave(body));
+        return void handleWrite(req, res, "config save", save);
+      }
       if (req.method !== "GET") {
         return json(res, 405, { error: "Method not allowed" });
       }

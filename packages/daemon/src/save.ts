@@ -20,6 +20,34 @@ export class BadFieldError extends Error {
   }
 }
 
+export class NotEmptyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotEmptyError";
+  }
+}
+
+export type DeleteBody = { kind: "client" | "project"; id: string };
+
+export function parseDelete(body: string): DeleteBody {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    throw new BadFieldError("Body is not valid JSON");
+  }
+  const { projectId, clientId } = isObj(v) ? v : {};
+  if ((projectId === undefined) === (clientId === undefined)) {
+    throw new BadFieldError("Body needs projectId or clientId, not both");
+  }
+  const kind = projectId === undefined ? "client" : "project";
+  const id = projectId ?? clientId;
+  if (typeof id !== "string") {
+    throw new BadFieldError(`${kind}Id must be a string`);
+  }
+  return { kind, id };
+}
+
 export type SaveBody = {
   mascot?: unknown;
   client?: Record<string, unknown>;
@@ -221,11 +249,50 @@ async function save(
   return next;
 }
 
+/** Deletes an empty client or project. A client's tokens go first. */
+function remove(
+  configFile: string,
+  { kind, id }: DeleteBody,
+  keyring?: Keyring,
+  lost: (id: string) => void = () => {},
+): Promise<Config> {
+  let tokens: { id: string }[] = [];
+  const change = (config: Config) => {
+    if (kind === "project") {
+      const project = config.projects.find((p) => p.id === id);
+      if (!project) throw new BadFieldError("Unknown projectId");
+      if (project.paths?.length) {
+        throw new NotEmptyError("The project has paths");
+      }
+      config.projects = config.projects.filter((p) => p !== project);
+    } else {
+      const client = config.clients.find((c) => c.id === id);
+      if (!client) throw new BadFieldError("Unknown clientId");
+      if (config.projects.some((p) => p.clientId === id)) {
+        throw new NotEmptyError("The client has projects");
+      }
+      tokens = client.connections?.map((n) => ({ id: n.id })) ?? [];
+      config.clients = config.clients.filter((c) => c !== client);
+    }
+    return config;
+  };
+  return updateConfig(configFile, change, async () =>
+    // No connections: do not need a keyring.
+    tokens.length ? putTokens(keyring, tokens, lost) : async () => {},
+  );
+}
+
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Saves run one at a time in call order, so a slow lookup cannot overwrite a newer save. */
-export function saveConfig(...args: Parameters<typeof save>): Promise<Config> {
-  const run = queue.then(() => save(...args));
+/** Writes run one at a time in call order, so a slow lookup cannot overwrite a newer one. */
+function inOrder<T>(write: () => Promise<T>): Promise<T> {
+  const run = queue.then(write);
   queue = run.catch(() => {});
   return run;
 }
+
+export const saveConfig = (...args: Parameters<typeof save>) =>
+  inOrder(() => save(...args));
+
+export const deleteEntry = (...args: Parameters<typeof remove>) =>
+  inOrder(() => remove(...args));

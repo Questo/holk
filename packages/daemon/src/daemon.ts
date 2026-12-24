@@ -7,7 +7,7 @@ import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
 import { createPoller } from "./poller.js";
 import { createRootSaver } from "./projects.js";
-import { saveConfig } from "./save.js";
+import { deleteEntry, saveConfig } from "./save.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
 import { createTokenChecker, type Keyring } from "./tokens.js";
@@ -138,6 +138,14 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           );
           return () => body.tokens?.forEach(checker.check);
         });
+        pending.add(p);
+        return p.finally(() => pending.delete(p));
+      },
+      onDelete: (body) => {
+        // swapConfig also drops the token states of a removed connection.
+        const p = deleteEntry(o.configPath, body, o.keyring, checker.lost).then(
+          swapConfig,
+        );
         pending.add(p);
         return p.finally(() => pending.delete(p));
       },

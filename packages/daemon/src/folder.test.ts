@@ -162,6 +162,7 @@ beforeAll(async () => {
     // Never called: /api/folder does not assign.
     onAssign: writes as never,
     onSave: writes,
+    onDelete: writes,
   });
 });
 afterAll(() => server.close());
