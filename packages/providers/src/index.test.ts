@@ -132,6 +132,42 @@ describe("createAzureDevOps check", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the longer wait when a shorter Retry-After comes later", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const waits = ["30", "1"];
+    const fetch = fake(() => {
+      const wait = waits.shift();
+      return reply(user, {
+        headers: wait ? { "retry-after": wait } : undefined,
+      });
+    });
+    const provider = createAzureDevOps("org", TOKEN, fetch);
+    await Promise.all([provider.check(signal()), provider.check(signal())]);
+    const next = provider.check(signal());
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await next).toEqual({ ok: true });
+  });
+
+  it.each([
+    [8_300_000, { ok: true }],
+    [8_400_000, { ok: false, reason: "failed" }],
+  ])("reads a body of about %i bytes as %o", async (size, expected) => {
+    const fetch = fake(() => reply({ ...user, padding: "x".repeat(size) }));
+    const result = await createAzureDevOps("org", TOKEN, fetch).check(signal());
+    expect(result).toMatchObject(expected);
+  });
+
+  it.each([401, 203, 302, 500])("cancels the body on %i", async (status) => {
+    const cancel = vi.fn();
+    const fetch = fake(
+      () => new Response(new ReadableStream({ cancel }), { status }),
+    );
+    await createAzureDevOps("org", TOKEN, fetch).check(signal());
+    expect(cancel).toHaveBeenCalled();
+  });
+
   it.each(["", "a/b", "a.b", "org?x=1", "a b", "org\n"])(
     "fails on the organization %j with no request",
     async (organization) => {
@@ -394,6 +430,11 @@ describe("createAzureDevOps poll", () => {
     ["failed", "no JSON", async () => new Response("<html>")],
     ["failed", "a null body", async () => reply(null)],
     ["failed", "no list", async () => reply({})],
+    [
+      "failed",
+      "a page over the size cap",
+      async () => reply({ value: [], padding: "x".repeat(8_400_000) }),
+    ],
     ["failed", "a null PR", async () => reply({ value: [null] })],
     ...[
       { pullRequestId: "1" },
