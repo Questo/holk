@@ -36,6 +36,8 @@ const FIELDS = [
 const MAX_MESSAGE = 2 ** 20;
 // The specification's limit for all containers.
 const MAX_DEPTH = 64;
+// Nested structs make about 8 arrays per byte, so the size limit is not enough.
+const MAX_CONTAINERS = 2 ** 16;
 
 // Byte order, type, flags, version, body length, serial, header fields.
 const HEADER = ["y", "y", "y", "y", "u", "u", "a(yv)"];
@@ -123,7 +125,13 @@ function write(out: number[], type: string, value: unknown): void {
   } else writeAll(out, split(type.slice(1, -1)), value as unknown[]);
 }
 
-type Reader = { bytes: Buffer; at: number; little: boolean; depth: number };
+type Reader = {
+  bytes: Buffer;
+  at: number;
+  little: boolean;
+  depth: number;
+  containers: number;
+};
 
 // Moves past `size` bytes and returns where they start.
 function take(reader: Reader, size: number): number {
@@ -168,6 +176,9 @@ function read(reader: Reader, type: string): unknown {
   // Nesting comes from the sender, so bound the recursion.
   if (++reader.depth > MAX_DEPTH) {
     throw new DbusError("containers nested too deep");
+  }
+  if (++reader.containers > MAX_CONTAINERS) {
+    throw new DbusError("too many containers");
   }
   const value = readContainer(reader, type);
   reader.depth--;
@@ -219,7 +230,8 @@ export function decodeMessage(buffer: Buffer): Decoded {
     throw new DbusError("message too long");
   }
   if (buffer.length < size) return "need more";
-  const reader = { bytes: buffer.subarray(0, size), at: 0, little, depth: 0 };
+  const bytes = buffer.subarray(0, size);
+  const reader = { bytes, at: 0, little, depth: 0, containers: 0 };
   const header = readAll(reader, HEADER);
   const [, type, flags, version, , serial, fields] = header as [
     number,

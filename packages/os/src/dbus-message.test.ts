@@ -205,6 +205,18 @@ describe("a broken message", () => {
     expect(() => decodeMessage(tooLong.subarray(0, 16))).toThrow(DbusError);
   });
 
+  // Nested structs make many arrays from few bytes, far below the size limit.
+  it("accepts 60 000 containers and throws past 65 536", () => {
+    const structs = (count: number) =>
+      encodeMessage({
+        ...REPLY,
+        signature: "a(y)",
+        body: [Array.from({ length: count }, () => [1])],
+      });
+    expect(decodeMessage(structs(60_000))).not.toBe("need more");
+    expect(() => decodeMessage(structs(66_000))).toThrow(DbusError);
+  });
+
   // `depth` containers around one byte. The encoder has no depth limit.
   const containers = (depth: number, open: string, close: string) => {
     let value: unknown = 1;
