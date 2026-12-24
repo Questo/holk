@@ -1,0 +1,225 @@
+/* Pellet's nesting box and bubble. Color tokens come from base.css. */
+
+/* base.css places .guide; this file draws the box hanging in it. */
+.house {
+  position: relative;
+  width: 320px;
+  margin: 0 auto;
+  transform-origin: 50% 0;
+}
+.house svg {
+  display: block;
+}
+.house .front {
+  fill: var(--paint, var(--wood));
+  transition: fill 0.35s;
+}
+.house .roof,
+.house .perch {
+  fill: var(--roof);
+}
+.house .cord {
+  stroke: var(--roof);
+  stroke-width: 4;
+}
+.house .seam {
+  stroke: var(--shade);
+  stroke-width: 2;
+  opacity: 0.16;
+}
+.house .rim {
+  fill: var(--shade);
+  opacity: 0.28;
+}
+.house .hole {
+  fill: var(--hole);
+  transition: fill 0.35s;
+}
+.lit .house .hole {
+  fill: var(--lamp);
+}
+/* Sheet: 6 frames per row. Rows: idle, head tilt, walk, hop, fly. */
+.owl {
+  position: absolute;
+  left: 14%;
+  bottom: 11.4%;
+  width: 72%;
+  aspect-ratio: 1;
+  background: url("owl.png") var(--pose, 0 0) / 600% 500%;
+  image-rendering: pixelated;
+}
+.owl.tilt {
+  --pose: 80% 25%;
+}
+.owl.happy {
+  --pose: 40% 75%;
+}
+.owl.asleep {
+  --pose: 60% 0;
+}
+.noowl .owl {
+  display: none;
+}
+.number {
+  position: absolute;
+  inset: 39% 0 auto;
+  text-align: center;
+  font-size: 120px;
+  line-height: 1.2;
+  color: var(--count);
+}
+.lit .number {
+  color: var(--dark);
+}
+
+/* The roof and most client colors are too dark to see on the night page. */
+@media (prefers-color-scheme: dark) {
+  .house svg {
+    overflow: visible;
+  }
+  .house .front {
+    filter: brightness(0.86);
+  }
+  .house :is(.front, .roof) {
+    stroke: var(--soft);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .house {
+    animation: sway 0.9s ease-out;
+  }
+  .owl {
+    animation: pose 0.2s step-end;
+  }
+}
+@keyframes sway {
+  20% {
+    transform: rotate(1.6deg);
+  }
+  55% {
+    transform: rotate(-0.9deg);
+  }
+  80% {
+    transform: rotate(0.4deg);
+  }
+}
+@keyframes pose {
+  from {
+    background-position: 20% 25%;
+  }
+}
+
+/* Corners step in 4 px squares, like the sprite. */
+.bubble {
+  position: relative;
+  margin-top: 22px;
+  padding: 20px;
+  background: var(--sheet);
+  clip-path: polygon(
+    0 8px,
+    4px 8px,
+    4px 4px,
+    8px 4px,
+    8px 0,
+    calc(100% - 8px) 0,
+    calc(100% - 8px) 4px,
+    calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    8px calc(100% - 4px),
+    4px calc(100% - 4px),
+    4px calc(100% - 8px),
+    0 calc(100% - 8px)
+  );
+}
+.guide::after {
+  content: "";
+  position: absolute;
+  top: 380px;
+  left: calc(50% - 16px);
+  width: 32px;
+  height: 14px;
+  background: var(--sheet);
+  clip-path: polygon(
+    12px 0,
+    20px 0,
+    20px 4px,
+    24px 4px,
+    24px 8px,
+    28px 8px,
+    28px 12px,
+    32px 12px,
+    32px 14px,
+    0 14px,
+    0 12px,
+    4px 12px,
+    4px 8px,
+    8px 8px,
+    8px 4px,
+    12px 4px
+  );
+}
+.noowl .guide::after {
+  display: none;
+}
+#say {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+#answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+#answers:empty {
+  display: none;
+}
+
+@media (max-width: 1240px) {
+  .house {
+    width: 280px;
+  }
+  .guide::after {
+    top: 334px;
+  }
+}
+@media (max-width: 860px) {
+  .guide {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+  }
+  .house {
+    width: 132px;
+  }
+  .guide::after {
+    top: calc(50% - 7px);
+    left: 127px;
+    rotate: -90deg;
+  }
+  .bubble {
+    margin: 0;
+    padding: 16px;
+  }
+  #say {
+    font-size: 19px;
+  }
+  .number {
+    font-size: 50px;
+  }
+}
