@@ -11,6 +11,7 @@ import {
   updateConfig,
 } from "./config.js";
 import type { Store } from "./store.js";
+import { type Keyring, type NewToken, putTokens } from "./tokens.js";
 
 export class BadFieldError extends Error {
   constructor(message: string) {
@@ -19,17 +20,12 @@ export class BadFieldError extends Error {
   }
 }
 
-export class KeyringUnavailableError extends Error {
-  constructor() {
-    super("The keyring is not available");
-    this.name = "KeyringUnavailableError";
-  }
-}
-
 export type SaveBody = {
   mascot?: unknown;
   client?: Record<string, unknown>;
   project?: Record<string, unknown>;
+  /** The non-empty tokens. `client` does not hold them. */
+  tokens?: NewToken[];
 };
 
 // A value of the wrong type stays as it is, so the config check rejects it.
@@ -59,17 +55,21 @@ export function parseSave(body: string): SaveBody {
       throw new BadFieldError(`${name} must be an object`);
     }
   }
-  let hasToken = false;
+  const tokens: NewToken[] = [];
   for (const n of items(field(client, "connections"))) {
     const token = field(n, "token");
     if (token !== undefined && typeof token !== "string") {
       throw new BadFieldError("token must be a string");
     }
-    if (token) hasToken = true;
+    // A bad id or organization fails the config check before the keyring is used.
+    if (token) {
+      const id = field(n, "id") as string;
+      const organization = field(n, "organization") as string;
+      tokens.push({ id, organization, token });
+    }
   }
-  if (hasToken) throw new KeyringUnavailableError();
 
-  const save: SaveBody = { mascot };
+  const save: SaveBody = { mascot, tokens };
   if (isObj(client)) {
     save.client = {
       ...(pick(client, ["id", "name", "color", "ticketRegex"]) as object),
@@ -175,11 +175,14 @@ async function lookUp(
 async function save(
   configFile: string,
   store: Pick<Store, "getRoot" | "setRoot">,
-  { mascot, client, project }: SaveBody,
+  { mascot, client, project, tokens = [] }: SaveBody,
+  keyring?: Keyring,
+  lost: (id: string) => void = () => {},
 ): Promise<Config> {
   const roots = await lookUp(configFile, store, project);
   const found: Root[] = [];
-  const next = await updateConfig(configFile, (config) => {
+  const change = (config: Config) => {
+    found.length = 0;
     if (mascot !== undefined) config.mascot = mascot as boolean;
     if (client) putClient(config, client as unknown as Client);
     if (project) {
@@ -198,7 +201,12 @@ async function save(
     }
     checkDuplicatePaths(config);
     return config;
-  }).catch((e) => {
+  };
+  const next = await updateConfig(
+    configFile,
+    change,
+    tokens.length ? () => putTokens(keyring, tokens, lost) : undefined,
+  ).catch((e) => {
     if (!(e instanceof ConfigChangeError)) throw e;
     // The file was valid, so the posted entry is not. Do not blame the file.
     const problem = e.message

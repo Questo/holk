@@ -255,38 +255,57 @@ function validate(raw: unknown, filePath: string): Config {
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Re-reads the file, applies `change`, checks and renames a temp file over it. Calls run one at a time. */
+/**
+ * Re-reads the file, applies `change`, checks and renames a temp file over it. Calls run one at a time.
+ * `commit` runs between the check and the write. It resolves with its undo, which runs
+ * if the write fails. It can take long, so the file is then read, changed and checked
+ * again: `change` runs twice.
+ */
 export function updateConfig(
   filePath: string,
   change: (config: Config) => Config,
+  commit?: () => Promise<() => Promise<void>>,
 ): Promise<Config> {
-  const run = queue.then(() => {
-    const next = validateChange(filePath, change(loadConfig(filePath)));
-    // Write next to the real file, so a symlinked config.json stays a link.
-    const target = resolveTarget(filePath);
-    mkdirSync(dirname(target), { recursive: true });
-    const tmp = `${target}.${process.pid}.tmp`;
+  const run = queue.then(async () => {
+    const apply = () => validateChange(filePath, change(loadConfig(filePath)));
+    let next = apply();
+    const undo = await commit?.();
     try {
-      const old = statSync(target, { throwIfNoEntry: false });
-      const mode = old && old.mode & 0o777;
-      const fd = openSync(tmp, "w", mode);
-      try {
-        // open() applies the umask and keeps the mode of a leftover temp file.
-        if (mode !== undefined) fchmodSync(fd, mode);
-        writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`);
-        fsyncSync(fd); // so a crash cannot leave an empty file after the rename
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(tmp, target);
+      // A hand edit made meanwhile stays, and an invalid file is not overwritten.
+      if (commit) next = apply();
+      writeConfig(filePath, next);
     } catch (e) {
-      rmSync(tmp, { force: true });
+      await undo?.();
       throw e;
     }
     return next;
   });
   queue = run.catch(() => {});
   return run;
+}
+
+function writeConfig(filePath: string, next: Config): void {
+  // Write next to the real file, so a symlinked config.json stays a link.
+  const target = resolveTarget(filePath);
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    const old = statSync(target, { throwIfNoEntry: false });
+    const mode = old && old.mode & 0o777;
+    const fd = openSync(tmp, "w", mode);
+    try {
+      // open() applies the umask and keeps the mode of a leftover temp file.
+      if (mode !== undefined) fchmodSync(fd, mode);
+      writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`);
+      fsyncSync(fd); // so a crash cannot leave an empty file after the rename
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 function resolveTarget(filePath: string): string {

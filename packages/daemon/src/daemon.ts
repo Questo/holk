@@ -1,13 +1,15 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { CreateProvider } from "@holk/shared";
 import { assignPath } from "./assign.js";
-import { loadConfig } from "./config.js";
+import { type Config, loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
 import { createRootSaver } from "./projects.js";
 import { saveConfig } from "./save.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
+import { createTokenChecker, type Keyring } from "./tokens.js";
 
 export type DaemonOptions = {
   configPath: string;
@@ -18,6 +20,10 @@ export type DaemonOptions = {
   logsDir?: string;
   /** Default: 2000. Tests use a short value. */
   scanIntervalMs?: number;
+  /** Without one, a save with a token gives 503. */
+  keyring?: Keyring;
+  /** Without one, saved tokens stay `unchecked`. */
+  createProvider?: CreateProvider;
 };
 export type Daemon = {
   port: number;
@@ -33,6 +39,19 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   let server: Awaited<ReturnType<typeof startServer>>;
   let stop: () => Promise<void> = async () => {};
   const saveRoot = createRootSaver(store);
+  const checker = createTokenChecker(log, o.createProvider);
+  /** A token state belongs to one organization, so a changed one forgets it. */
+  const swapConfig = (next: Config) => {
+    const connections = (c: Config) =>
+      c.clients.flatMap((client) => client.connections ?? []);
+    const organizations = new Map(
+      connections(next).map((n) => [n.id, n.organization]),
+    );
+    for (const n of connections(config)) {
+      if (organizations.get(n.id) !== n.organization) checker.forget(n.id);
+    }
+    config = next;
+  };
   const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
   let inFlight: Promise<void> | undefined;
   let closing = false;
@@ -53,6 +72,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       (p ??= (async () => {
         try {
           closing = true;
+          checker.close();
           clearInterval(timer);
           await server?.close();
           await inFlight;
@@ -74,7 +94,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       store,
       getConfig: () => config,
       // Empty at start, so every connection is `unchecked`.
-      tokenStates: new Map(),
+      tokenStates: checker.states,
       onHook: (e) => store.append(e),
       onHookSent: (cwd) => {
         const p = saveRoot(cwd)
@@ -86,15 +106,22 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       onAssign: (path, projectId) => {
         const p = assignPath(o.configPath, store, path, projectId).then((r) => {
           // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
-          config = r.config;
+          swapConfig(r.config);
           return r.path;
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));
       },
       onSave: (body) => {
-        const p = saveConfig(o.configPath, store, body).then((next) => {
-          config = next;
+        const p = saveConfig(
+          o.configPath,
+          store,
+          body,
+          o.keyring,
+          checker.lost,
+        ).then((next) => {
+          swapConfig(next);
+          return () => body.tokens?.forEach(checker.check);
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));

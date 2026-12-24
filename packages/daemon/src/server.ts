@@ -10,14 +10,10 @@ import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
 import { type Config, ConfigInvalidError } from "./config.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
-import {
-  BadFieldError,
-  KeyringUnavailableError,
-  parseSave,
-  type SaveBody,
-} from "./save.js";
+import { BadFieldError, parseSave, type SaveBody } from "./save.js";
 import { sessionRows } from "./sessions.js";
 import type { Store } from "./store.js";
+import { KeyringUnavailableError } from "./tokens.js";
 import { type Mapper, usageRows } from "./usage.js";
 
 const MAX_BODY = 64 * 1024;
@@ -45,8 +41,8 @@ export type ServerOptions = {
   onHookSent: (cwd: string) => void;
   /** Adds a path rule and resolves with the stored path. */
   onAssign: (path: string, projectId: string) => Promise<string>;
-  /** Saves the body of POST /api/config. */
-  onSave: (body: SaveBody) => Promise<void>;
+  /** Saves the body of POST /api/config. A returned function runs after the 204. */
+  onSave: (body: SaveBody) => Promise<unknown>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
 };
@@ -274,8 +270,10 @@ export function startServer(
       return json(res, 413, { error: "Body too large" });
     }
     try {
-      await onSave(parseSave(body));
+      const after = await onSave(parseSave(body));
       res.writeHead(204).end();
+      // Not on "finish": it never fires if the client has gone.
+      if (typeof after === "function") after();
     } catch (err) {
       if (err instanceof BadFieldError) {
         return json(res, 400, { error: err.message });
