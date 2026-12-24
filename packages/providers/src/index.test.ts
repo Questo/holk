@@ -217,11 +217,15 @@ describe("createAzureDevOps poll", () => {
     ...extra,
   });
   type Lists = Partial<Record<"active" | "completed" | "abandoned", unknown[]>>;
-  // Serves connectionData and pages of the PR lists, as $top and $skip ask.
-  const azure = (lists: Lists = {}) =>
+  type Threads = Record<number, unknown[]>;
+  // Serves connectionData, the threads by PR ID, and pages of the PR lists,
+  // as $top and $skip ask.
+  const azure = (lists: Lists = {}, threads: Threads = {}) =>
     vi.fn<typeof fetch>(async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/connectionData")) return reply(me);
+      const id = /\/pullrequests\/(\d+)\/threads$/.exec(url.pathname)?.[1];
+      if (id) return reply({ value: threads[Number(id)] ?? [] });
       const status = url.searchParams.get(
         "searchCriteria.status",
       ) as keyof Lists;
@@ -261,7 +265,9 @@ describe("createAzureDevOps poll", () => {
     );
     expect(result.ok && result.events).toHaveLength(101);
     expect(most).toBe(1);
-    const urls = fetch.mock.calls.map(([url]) => new URL(String(url)));
+    const urls = fetch.mock.calls
+      .map(([url]) => new URL(String(url)))
+      .filter((u) => !u.pathname.endsWith("/threads"));
     expect(
       urls.map((u) => [
         u.searchParams.get("searchCriteria.status"),
@@ -279,6 +285,302 @@ describe("createAzureDevOps poll", () => {
     expect(urls[1]?.pathname).toBe(
       "/org/proj/_apis/git/repositories/repo/pullrequests",
     );
+  });
+
+  it("reads the threads of every PR, one request at a time", async () => {
+    let open = 0;
+    let most = 0;
+    const serve = azure({
+      active: [pr(1)],
+      completed: [pr(2, { closedDate: CLOSED })],
+      abandoned: [pr(3, { closedDate: CLOSED })],
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setImmediate(resolve));
+      open--;
+      return serve(input, init);
+    });
+    await poll({}, "proj/repo", fetch);
+    expect(most).toBe(1);
+    const base =
+      "https://dev.azure.com/org/proj/_apis/git/repositories/repo/pullrequests";
+    expect(fetch.mock.calls.slice(4).map(([url]) => url)).toEqual(
+      [1, 2, 3].map((id) => `${base}/${id}/threads?api-version=7.1`),
+    );
+  });
+
+  const mineBy = { id: ME, displayName: "Ada" };
+  const comment = (id: number, extra: object = {}) => ({
+    id,
+    author: { id: "bob-id", displayName: "Bob" },
+    content: `comment ${id}`,
+    publishedDate: "2026-12-02T09:00:00Z",
+    commentType: "text",
+    ...extra,
+  });
+  const thread = (id: number, comments: unknown[], extra: object = {}) => ({
+    id,
+    publishedDate: "2026-12-03T09:00:00Z",
+    comments,
+    ...extra,
+  });
+  // The events of the comments of one PR, as [marker, kind, forMe].
+  const comments = async (threads: unknown[], createdBy?: object) => {
+    const lists = { active: [pr(1, createdBy && { createdBy })] };
+    const result = await poll(lists, "proj/repo", azure(lists, { 1: threads }));
+    expect(result).toMatchObject({ ok: true });
+    return (result.ok ? result.events : [])
+      .slice(1)
+      .map((e) => [
+        JSON.parse(e.dedupKey ?? "[]")[5],
+        e.kind,
+        "forMe" in e.payload && e.payload.forMe,
+      ]);
+  };
+
+  it.each([
+    ["their PR", undefined, false],
+    ["my PR", mineBy, true],
+  ])("gives one kind per comment on %s", async (_name, createdBy, forMe) => {
+    const mention = `hi @<${ME.toUpperCase()}>`;
+    expect(
+      await comments(
+        [
+          thread(5, [
+            comment(1),
+            comment(2, { author: mineBy }),
+            comment(3),
+            comment(4, { content: mention }),
+          ]),
+          thread(6, [comment(1, { content: `@<${ME}>` })]),
+        ],
+        createdBy,
+      ),
+    ).toEqual([
+      ["5:1", "pr.comment", forMe],
+      ["5:2", "pr.comment", false],
+      ["5:3", "pr.reply", true],
+      ["5:4", "pr.mention", true],
+      ["6:1", "pr.mention", true],
+    ]);
+  });
+
+  it("counts only text comments that are not deleted", async () => {
+    expect(
+      await comments([
+        thread(5, [
+          // My system comment does not make a later comment a reply.
+          comment(1, { isDeleted: true, content: undefined }),
+          comment(2, { author: mineBy, commentType: "system" }),
+          comment(3),
+          comment(4, { commentType: "codeChange" }),
+        ]),
+      ]),
+    ).toEqual([["5:3", "pr.comment", false]]);
+  });
+
+  it("never sets forMe on my own comment", async () => {
+    expect(
+      await comments(
+        [
+          thread(5, [
+            comment(1, { author: mineBy }),
+            comment(2, { author: mineBy }),
+            comment(3, { author: mineBy, content: `@<${ME}>` }),
+          ]),
+        ],
+        mineBy,
+      ),
+    ).toEqual([
+      ["5:1", "pr.comment", false],
+      ["5:2", "pr.reply", false],
+      ["5:3", "pr.mention", false],
+    ]);
+  });
+
+  it("gives pr.updated (updated) for a RefUpdate thread", async () => {
+    const push = thread(9, [comment(1, { commentType: "system" })], {
+      properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+    });
+    const vote = thread(10, [comment(1, { commentType: "system" })], {
+      properties: { CodeReviewThreadType: { $value: "VoteUpdate" } },
+    });
+    const lists = { active: [pr(1, { createdBy: mineBy })] };
+    const result = await poll(
+      lists,
+      "proj/repo",
+      azure(lists, { 1: [push, vote] }),
+    );
+    const found = result.ok ? result.events.slice(1) : [];
+    expect(found).toEqual([
+      expect.objectContaining({
+        time: Date.parse("2026-12-03T09:00:00Z"),
+        kind: "pr.updated",
+        dedupKey: JSON.stringify([
+          "azure-devops",
+          "org",
+          "org/proj/repo",
+          "1",
+          "pr.updated",
+          "9",
+        ]),
+        payload: expect.objectContaining({
+          author: "Bob",
+          forMe: false,
+          change: "updated",
+        }),
+      }),
+    ]);
+  });
+
+  it("names the pusher, not the service account that wrote the thread", async () => {
+    const push = thread(9, [comment(1, { commentType: "system" })], {
+      properties: {
+        CodeReviewThreadType: { $value: "RefUpdate" },
+        CodeReviewRefUpdatedByDisplayName: { $value: "Eve" },
+      },
+    });
+    const lists = { active: [pr(1)] };
+    const result = await poll(lists, "proj/repo", azure(lists, { 1: [push] }));
+    expect(result.ok && result.events.at(-1)?.payload).toEqual(
+      expect.objectContaining({ author: "Eve" }),
+    );
+  });
+
+  it("cuts the excerpt at 200 characters, with a key per thread", async () => {
+    const long = `${"x".repeat(199)}\u{1f600}tail`;
+    const threads = [
+      thread(5, [comment(1, { content: long })]),
+      thread(6, [comment(1, { content: long })]),
+    ];
+    const lists = { active: [pr(1)] };
+    const result = await poll(lists, "proj/repo", azure(lists, { 1: threads }));
+    const found = result.ok ? result.events.slice(1) : [];
+    expect(
+      found.map((e) => "excerpt" in e.payload && e.payload.excerpt),
+    ).toEqual(Array(2).fill(`${"x".repeat(199)}\u{1f600}`));
+    expect(found[0]?.time).toBe(Date.parse("2026-12-02T09:00:00Z"));
+    expect(new Set(found.map((e) => e.dedupKey)).size).toBe(2);
+  });
+
+  it.each([
+    ["refused", "status 401", async () => reply({}, { status: 401 })],
+    ["failed", "status 500", async () => reply({}, { status: 500 })],
+    ["failed", "no JSON", async () => new Response("<html>")],
+    ["failed", "no list", async () => reply({})],
+    ...[
+      null,
+      { id: "5" },
+      { comments: undefined },
+      { comments: [null] },
+      { comments: [comment(1, { id: "1" })] },
+      { comments: [comment(1, { author: null })] },
+      { comments: [comment(1, { content: undefined })] },
+      { comments: [comment(1, { publishedDate: "soon" })] },
+      {
+        properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+        publishedDate: undefined,
+      },
+      {
+        properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+        comments: [{}],
+      },
+    ].map(
+      (bad) =>
+        [
+          "failed",
+          `the thread ${JSON.stringify(bad)}`,
+          async () => reply({ value: [bad && thread(5, [comment(1)], bad)] }),
+        ] as const,
+    ),
+  ] as const)(
+    "is %s on a thread request with %s, with no events",
+    async (reason, _name, answer) => {
+      const serve = azure({ active: [pr(1), pr(2)] });
+      // The first PR is fine, so its events must be lost.
+      const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
+        String(input).includes("/2/threads") ? answer() : serve(input, init),
+      );
+      // ADR 0007: poll resolves with a failure and never rejects.
+      await expect(poll({}, "proj/repo", fetch)).resolves.toEqual({
+        ok: false,
+        reason,
+        message: expect.any(String),
+      });
+    },
+  );
+
+  it("gives no event for a thread with no comments", async () => {
+    const refUpdate = {
+      properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+    };
+    expect(await comments([thread(5, []), thread(6, [], refUpdate)])).toEqual(
+      [],
+    );
+  });
+
+  it("leaves thread events dated after the poll time to a later poll", async () => {
+    const now = Date.parse("2026-12-02T09:00:00Z");
+    vi.useFakeTimers({ now });
+    const later = "2026-12-02T09:00:00.001Z";
+    const threads = [
+      thread(5, [comment(1), comment(2, { publishedDate: later })]),
+      thread(6, [comment(1, { commentType: "system" })], {
+        publishedDate: later,
+        properties: { CodeReviewThreadType: { $value: "RefUpdate" } },
+      }),
+    ];
+    const markers = async () =>
+      (await comments(threads)).map(([marker]) => marker);
+    expect(await markers()).toEqual(["5:1"]);
+    vi.setSystemTime(now + 1);
+    expect(await markers()).toEqual(["5:1", "5:2", "6"]);
+  });
+
+  it("leaves a new PR and a whole closed PR after the poll time", async () => {
+    const now = Date.parse("2026-12-02T09:00:00Z");
+    vi.useFakeTimers({ now });
+    const later = "2026-12-02T09:00:00.001Z";
+    const lists = {
+      active: [pr(1, { creationDate: later, reviewers: [reviewer("eve", 0)] })],
+      completed: [
+        pr(2, { closedDate: later, reviewers: [reviewer("eve", 10)] }),
+      ],
+    };
+    const found = async () => {
+      const result = await poll(
+        lists,
+        "proj/repo",
+        azure(lists, { 2: [thread(5, [comment(1)])] }),
+      );
+      return result.ok
+        ? result.events.map((e) => `${e.itemId} ${e.kind}`)
+        : result;
+    };
+    expect(await found()).toEqual(["1 pr.review_requested"]);
+    vi.setSystemTime(now + 1);
+    expect(await found()).toEqual([
+      "1 pr.updated",
+      "1 pr.review_requested",
+      "2 pr.updated",
+      "2 pr.vote",
+      "2 pr.closed",
+      "2 pr.comment",
+    ]);
+  });
+
+  it("keeps a reply a reply after my comment is deleted", async () => {
+    const gone = { isDeleted: true, content: undefined };
+    expect(
+      await comments([
+        thread(5, [comment(1, { ...gone, author: mineBy }), comment(2)]),
+        thread(6, [comment(1, { ...gone, author: undefined }), comment(2)]),
+      ]),
+    ).toEqual([
+      ["5:2", "pr.reply", true],
+      ["6:2", "pr.comment", false],
+    ]);
   });
 
   it("maps PRs to events with the marker and forMe of ADR 0007", async () => {
@@ -383,7 +685,8 @@ describe("createAzureDevOps poll", () => {
   });
 
   it("gives votes the poll time, or closedDate, and stable keys", async () => {
-    vi.useFakeTimers({ now: 1000 });
+    const start = Date.parse(CLOSED);
+    vi.useFakeTimers({ now: start + 1000 });
     const lists = {
       active: [pr(1, { reviewers: [reviewer("eve", 10)] })],
       completed: [
@@ -391,12 +694,12 @@ describe("createAzureDevOps poll", () => {
       ],
     };
     const first = await events(lists);
-    vi.setSystemTime(2000);
+    vi.setSystemTime(start + 2000);
     const second = await events(lists);
     const votes = (list: typeof first) =>
       list.filter((e) => e.kind === "pr.vote").map((e) => e.time);
-    expect(votes(first)).toEqual([1000, Date.parse(CLOSED)]);
-    expect(votes(second)).toEqual([2000, Date.parse(CLOSED)]);
+    expect(votes(first)).toEqual([start + 1000, start]);
+    expect(votes(second)).toEqual([start + 2000, start]);
     expect(second.map((e) => e.dedupKey)).toEqual(first.map((e) => e.dedupKey));
   });
 

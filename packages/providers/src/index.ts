@@ -72,6 +72,24 @@ type PullRequest = {
   reviewers: (Identity & { vote: number })[];
 };
 
+type Comment = {
+  id: number;
+  author: Identity;
+  content: string;
+  publishedDate: string;
+  commentType?: string;
+  isDeleted?: boolean;
+};
+type Thread = {
+  id: number;
+  publishedDate: string;
+  comments: Comment[];
+  properties?: {
+    CodeReviewThreadType?: { $value?: unknown };
+    CodeReviewRefUpdatedByDisplayName?: { $value?: unknown };
+  };
+};
+
 // ADR 0002: 0 gives no event.
 const VOTES = new Map([
   [10, "approved"],
@@ -104,9 +122,46 @@ function isPullRequest(value: unknown, closed: boolean): value is PullRequest {
   );
 }
 
-// Returns undefined on an unexpected shape, so a poll never gives part of its events.
-function toEvents(
-  lists: [PullRequestStatus, unknown[]][],
+// A push. The docs do not describe this system thread.
+const isRefUpdate = (thread: Partial<Thread>) =>
+  thread.properties?.CodeReviewThreadType?.$value === "RefUpdate";
+
+const isText = (comment: Partial<Comment>) =>
+  comment.commentType === "text" && !comment.isDeleted;
+
+// Checks only the fields that give events.
+function isThread(value: unknown): value is Thread {
+  const thread = value as Partial<Thread> | null;
+  if (!Number.isInteger(thread?.id) || !Array.isArray(thread?.comments)) {
+    return false;
+  }
+  const comments: (Partial<Comment> | null)[] = thread.comments;
+  if (isRefUpdate(thread)) {
+    return (
+      isDate(thread.publishedDate) &&
+      (comments.length === 0 || isIdentity(comments[0]?.author))
+    );
+  }
+  return comments.every(
+    (c) =>
+      typeof c === "object" &&
+      c !== null &&
+      (!isText(c) ||
+        (Number.isInteger(c.id) &&
+          isIdentity(c.author) &&
+          typeof c.content === "string" &&
+          isDate(c.publishedDate))),
+  );
+}
+
+// Appends the events of one pull request.
+function addEvents(
+  events: HolkEvent[],
+  {
+    status,
+    pr,
+    threads,
+  }: { status: PullRequestStatus; pr: PullRequest; threads: Thread[] },
   context: {
     organization: string;
     repo: string;
@@ -114,78 +169,125 @@ function toEvents(
     me: string;
     now: number;
   },
-): HolkEvent[] | undefined {
+): void {
   const { organization, repo, url, me, now } = context;
-  const events: HolkEvent[] = [];
-  for (const [status, items] of lists) {
-    for (const pr of items) {
-      if (!isPullRequest(pr, status !== "active")) return undefined;
-      const itemId = String(pr.pullRequestId);
-      const row = (time: number, kind: Kind, marker: string) => ({
-        time,
-        itemId,
-        repo,
-        path: null,
-        branch: null,
-        dedupKey: JSON.stringify([
-          "azure-devops",
-          organization,
-          repo,
-          itemId,
-          kind,
-          marker,
-        ]),
-      });
-      const base = (author: string, forMe: boolean) => ({
-        url: `${url}${itemId}`,
-        author,
-        title: pr.title,
-        forMe,
-      });
-      const creator = pr.createdBy.displayName;
-      const closedAt =
-        status === "active" ? undefined : Date.parse(pr.closedDate as string);
+  // Mention IDs can differ in letter case.
+  const mention = `@<${me}>`.toLowerCase();
+  const itemId = String(pr.pullRequestId);
+  const row = (time: number, kind: Kind, marker: string) => ({
+    time,
+    itemId,
+    repo,
+    path: null,
+    branch: null,
+    dedupKey: JSON.stringify([
+      "azure-devops",
+      organization,
+      repo,
+      itemId,
+      kind,
+      marker,
+    ]),
+  });
+  const base = (author: string, forMe: boolean) => ({
+    url: `${url}${itemId}`,
+    author,
+    title: pr.title,
+    forMe,
+  });
+  const creator = pr.createdBy.displayName;
+  const closedAt =
+    status === "active" ? undefined : Date.parse(pr.closedDate as string);
 
+  // An event after `now` could move `since` past a close this poll missed,
+  // so it waits for the next poll. A PR closed after `now` waits as a whole.
+  if (closedAt !== undefined && closedAt > now) return;
+
+  const created = Date.parse(pr.creationDate);
+  if (created <= now) {
+    events.push({
+      ...row(created, "pr.updated", "opened"),
+      kind: "pr.updated",
+      payload: { ...base(creator, false), change: "opened" },
+    });
+  }
+  for (const reviewer of pr.reviewers) {
+    const vote = VOTES.get(reviewer.vote as 0);
+    if (vote === undefined) {
+      if (status !== "active") continue;
       events.push({
-        ...row(Date.parse(pr.creationDate), "pr.updated", "opened"),
-        kind: "pr.updated",
-        payload: { ...base(creator, false), change: "opened" },
+        ...row(now, "pr.review_requested", reviewer.id),
+        kind: "pr.review_requested",
+        payload: base(creator, reviewer.id === me && pr.createdBy.id !== me),
       });
-      for (const reviewer of pr.reviewers) {
-        const vote = VOTES.get(reviewer.vote as 0);
-        if (vote === undefined) {
-          if (status !== "active") continue;
-          events.push({
-            ...row(now, "pr.review_requested", reviewer.id),
-            kind: "pr.review_requested",
-            payload: base(
-              creator,
-              reviewer.id === me && pr.createdBy.id !== me,
-            ),
-          });
-        } else {
-          const mine = pr.createdBy.id === me && reviewer.id !== me;
-          events.push({
-            ...row(
-              closedAt ?? now,
-              "pr.vote",
-              `${reviewer.id}:${reviewer.vote}`,
-            ),
-            kind: "pr.vote",
-            payload: { ...base(reviewer.displayName, mine), vote },
-          });
-        }
-      }
-      if (status !== "active") {
-        events.push({
-          ...row(closedAt as number, "pr.closed", `${status}:${pr.closedDate}`),
-          kind: "pr.closed",
-          payload: { ...base(creator, false), outcome: status },
-        });
-      }
+    } else {
+      const mine = pr.createdBy.id === me && reviewer.id !== me;
+      events.push({
+        ...row(closedAt ?? now, "pr.vote", `${reviewer.id}:${reviewer.vote}`),
+        kind: "pr.vote",
+        payload: { ...base(reviewer.displayName, mine), vote },
+      });
     }
   }
-  return events;
+  if (status !== "active") {
+    events.push({
+      ...row(closedAt as number, "pr.closed", `${status}:${pr.closedDate}`),
+      kind: "pr.closed",
+      payload: { ...base(creator, false), outcome: status },
+    });
+  }
+  for (const thread of threads) {
+    if (isRefUpdate(thread)) {
+      // The comment's author can be a service account, not the person.
+      const named =
+        thread.properties?.CodeReviewRefUpdatedByDisplayName?.$value;
+      const pusher =
+        typeof named === "string"
+          ? named
+          : thread.comments[0]?.author.displayName;
+      const time = Date.parse(thread.publishedDate);
+      if (pusher === undefined || time > now) continue;
+      events.push({
+        ...row(time, "pr.updated", String(thread.id)),
+        kind: "pr.updated",
+        payload: { ...base(pusher, false), change: "updated" },
+      });
+      continue;
+    }
+    // Comment IDs count up in a thread. My deleted comments count too, so a
+    // deletion does not turn a reply into a new key. They are not validated.
+    const myFirst = Math.min(
+      ...thread.comments
+        .filter(
+          (c) =>
+            c.commentType === "text" &&
+            c.author?.id === me &&
+            Number.isInteger(c.id),
+        )
+        .map((c) => c.id),
+    );
+    for (const comment of thread.comments.filter(isText)) {
+      const time = Date.parse(comment.publishedDate);
+      if (time > now) continue;
+      const kind = comment.content.toLowerCase().includes(mention)
+        ? "pr.mention"
+        : comment.id > myFirst
+          ? "pr.reply"
+          : "pr.comment";
+      const forMe =
+        comment.author.id !== me &&
+        (kind !== "pr.comment" || pr.createdBy.id === me);
+      events.push({
+        ...row(time, kind, `${thread.id}:${comment.id}`),
+        kind,
+        payload: {
+          ...base(comment.author.displayName, forMe),
+          // By code point, so an emoji is not cut in half.
+          excerpt: [...comment.content.slice(0, 400)].slice(0, 200).join(""),
+        },
+      });
+    }
+  }
 }
 
 export function createAzureDevOps(
@@ -278,7 +380,8 @@ export function createAzureDevOps(
       const user = await connect(signal);
       if (!user.ok) return user;
 
-      const lists: [PullRequestStatus, unknown[]][] = [];
+      const repoUrl = `${project}/_apis/git/repositories/${repository}`;
+      const prs: { status: PullRequestStatus; pr: PullRequest }[] = [];
       for (const status of ["active", "completed", "abandoned"] as const) {
         const items: unknown[] = [];
         for (let pages = 0; ; pages++) {
@@ -295,10 +398,7 @@ export function createAzureDevOps(
             $skip: String(items.length),
             "api-version": "7.1",
           });
-          const result = await get(
-            `${project}/_apis/git/repositories/${repository}/pullrequests?${query}`,
-            signal,
-          );
+          const result = await get(`${repoUrl}/pullrequests?${query}`, signal);
           if (!result.ok) return result;
           const page = (result.body as { value?: unknown } | null)?.value;
           if (!Array.isArray(page) || page.length > PAGE) {
@@ -307,19 +407,37 @@ export function createAzureDevOps(
           items.push(...page);
           if (page.length < PAGE) break;
         }
-        lists.push([status, items]);
+        for (const pr of items) {
+          if (!isPullRequest(pr, status !== "active")) {
+            return failed("Azure DevOps sent an unexpected pull request");
+          }
+          prs.push({ status, pr });
+        }
       }
 
-      const events = toEvents(lists, {
+      const context = {
         organization,
         repo: `${organization}/${repo}`,
         url: `https://dev.azure.com/${organization}/${project}/_git/${repository}/pullrequest/`,
         me: user.me,
         now,
-      });
-      return events
-        ? { ok: true, events }
-        : failed("Azure DevOps sent an unexpected pull request");
+      };
+      // Mapped as they arrive, so no raw thread list outlives its request.
+      const events: HolkEvent[] = [];
+      for (const { status, pr } of prs) {
+        const result = await get(
+          `${repoUrl}/pullrequests/${pr.pullRequestId}/threads?api-version=7.1`,
+          signal,
+        );
+        if (!result.ok) return result;
+        const threads = (result.body as { value?: unknown } | null)?.value;
+        if (!Array.isArray(threads) || !threads.every(isThread)) {
+          return failed("Azure DevOps sent an unexpected thread list");
+        }
+        addEvents(events, { status, pr, threads }, context);
+      }
+
+      return { ok: true, events };
     },
   };
 }
