@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -38,6 +39,10 @@ beforeEach(() => {
     "packages/web/dist/clients.js",
     "import { d } from 'dep';\nconsole.log(d);",
   );
+  write(
+    "packages/web/dist/dashboard.js",
+    "import { d } from 'dep';\nconsole.log('dashboard', d);",
+  );
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -49,6 +54,39 @@ describe("web build", () => {
     const code = readFileSync(out, "utf8");
     expect(code).toContain("dep-ok");
     expect(code).not.toMatch(/\b(from|import)\s*\(?\s*["']/);
+  });
+
+  it("writes dashboard.js next to clients.js", () => {
+    write("packages/web/dist/clients.js", "console.log('clients');");
+    expect(build().status).toBe(0);
+    expect(existsSync(at("apps/holk/dist/web/clients.js"))).toBe(true);
+    expect(existsSync(at("apps/holk/dist/web/dashboard.js"))).toBe(true);
+  });
+
+  it("bundles dashboard.js alone, with no chunk and no import", () => {
+    write(
+      "packages/web/dist/dashboard.js",
+      "import { d } from 'dep';\nimport('./lazy.js').then((m) => console.log(d, m.l));",
+    );
+    write("packages/web/dist/lazy.js", "export const l = 'lazy-ok';");
+    expect(build().status).toBe(0);
+    expect(readdirSync(at("apps/holk/dist/web")).sort()).toEqual([
+      "a.html",
+      "clients.js",
+      "dashboard.js",
+      "fonts",
+    ]);
+    const code = readFileSync(at("apps/holk/dist/web/dashboard.js"), "utf8");
+    expect(code).toContain("dep-ok");
+    expect(code).toContain("lazy-ok");
+    expect(code).not.toMatch(/\b(from|import)\s*\(?\s*["']/);
+  });
+
+  it("fails and names an import the dashboard cannot resolve", () => {
+    write("packages/web/dist/dashboard.js", "import 'nope-dash';");
+    const r = build();
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).toContain("nope-dash");
   });
 
   it("empties dist/web and copies static with its subfolders", () => {
