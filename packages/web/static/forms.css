@@ -1,0 +1,148 @@
+/* The project and client forms. Color tokens come from base.css. */
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 720px;
+  justify-items: start;
+}
+.fields > *,
+.fields label {
+  width: 100%;
+}
+.fields .link {
+  width: auto;
+}
+.fields label {
+  display: block;
+  font-weight: 600;
+}
+.fields input:not([type="radio"]),
+.fields select {
+  display: block;
+  width: 100%;
+  height: 42px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 2px solid var(--soft);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.fields ::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.fields input[type="number"] {
+  width: 90px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.pair .link {
+  justify-self: start;
+}
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+legend {
+  padding: 0;
+  font-weight: 600;
+}
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding-left: 18px;
+  border-left: 4px solid var(--roof);
+}
+.inner > legend {
+  padding-bottom: 8px;
+  font-size: 21px;
+}
+summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+details .fields {
+  margin-top: 14px;
+}
+
+.colors label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  margin: 8px 4px 0 0;
+  padding: 6px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.colors input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+}
+.colors .box {
+  width: 38px;
+}
+.colors .front {
+  fill: var(--paint, var(--wood));
+}
+.colors label:has(:checked) {
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+/* The check mark sits on its own patch of sheet, never on the paint. */
+.colors label:has(:checked)::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--sheet), var(--sheet)) 9px 4px / 2px 8px no-repeat,
+    linear-gradient(var(--sheet), var(--sheet)) 5px 10px / 6px 2px no-repeat,
+    var(--ink);
+  rotate: 40deg;
+}
+.colors label:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.hint,
+.error {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.hint {
+  color: var(--soft);
+  font-weight: 400;
+}
+/* The words and the place under the field say it is an error; the bar adds shape. */
+.error {
+  padding-left: 8px;
+  border-left: 4px solid var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  margin-top: 24px;
+}
+@media (max-width: 860px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
