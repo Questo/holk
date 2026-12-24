@@ -1,5 +1,11 @@
 import type { Config, Session } from "./api.js";
-import { bubbleRow, type Dash, title, waiting } from "./dashboard-model.js";
+import {
+  bubbleRow,
+  type Dash,
+  paint,
+  title,
+  waiting,
+} from "./dashboard-model.js";
 import { formatSince } from "./format.js";
 import { type Html, html, nestBox, plural } from "./html.js";
 
@@ -10,7 +16,7 @@ function needRow(
   current: boolean,
 ): Html {
   const client = config?.clients.find((c) => c.id === s.clientId);
-  return html`<li class="need" data-row="${s.id}"${current ? html` aria-current="true"` : ""}>${nestBox(client?.color ?? "", true)}<div><p><button type="button" class="name" data-pick="${s.id}">${title(s, config)}</button> <span class="soft">${client?.name ?? "Unassigned"}</span></p><p><b>Waiting</b> <span>${s.branch}</span></p><p class="soft">${s.path}</p></div><time class="side">${formatSince(s.lastTime, now)}</time></li>`;
+  return html`<li class="need" data-row="${s.id}"${current ? html` aria-current="true"` : ""}>${nestBox(paint(s, config), true)}<div><p><button type="button" class="name" data-pick="${s.id}">${title(s, config)}</button> <span class="soft">${client?.name ?? "Unassigned"}</span></p><p><b>Waiting</b> <span>${s.branch}</span></p><p class="soft">${s.path}</p></div><time class="side">${formatSince(s.lastTime, now)}</time></li>`;
 }
 
 /** The headline and the "Needs you" list. */
