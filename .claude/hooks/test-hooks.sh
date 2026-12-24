@@ -43,5 +43,11 @@ d=$(mktemp -d); git -C "$d" init -q; git -C "$d" -c user.name=t -c user.email=t@
   t 0 developer-scope.sh "$(fp packages/a/src/x.ts)"
   t 2 developer-scope.sh "$(fp packages/a/test/integration/x.test.ts)"
   t 2 developer-scope.sh "$(fp docs/x.md)"; exit "$fail" ) || fail=1; n=$((n+4))
+# tester-scope, on a worktree of the temp repo and on a different repo
+( cd "$d" || exit 1
+  git worktree add -q .claude/worktrees/w
+  t 0 tester-scope.sh "$(fp "$d/.claude/worktrees/w/packages/a/test/integration/x.test.ts")"
+  t 2 tester-scope.sh "$(fp "$d/.claude/worktrees/w/packages/a/src/x.ts")"
+  t 2 tester-scope.sh "$(fp "$root/packages/os/test/integration/x.test.ts")"; exit "$fail" ) || fail=1; n=$((n+3))
 rm -rf "$d"
 [ "$fail" = 0 ] && echo "all hook tests pass ($n cases)"; exit "$fail"
