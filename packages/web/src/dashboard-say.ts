@@ -15,10 +15,16 @@ import type { Say } from "./screen.js";
 function words(row: Session, name: string, now: number): string {
   // Not formatSince: its "now" would read "ended now ago".
   const time = formatDuration(now - row.lastTime);
-  if (row.state === "waiting")
+  if (row.state === "waiting") {
+    // The row's time reads "now" here, so no "0 min".
+    if (now - row.lastTime < 60_000)
+      return row.projectId
+        ? `${name} is waiting for you.`
+        : `${name} is waiting. Which project is it?`;
     return row.projectId
       ? `${name} has waited for you for ${time}.`
       : `${name} has waited ${time}. Which project is it?`;
+  }
   if (row.state === "running")
     return `${name} is working. Nothing for you to do.`;
   if (row.state === "idle") return `${name} has been idle for ${time}.`;
