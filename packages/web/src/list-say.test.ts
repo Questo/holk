@@ -169,6 +169,12 @@ describe("listSay rows", () => {
     );
   });
 
+  it("offers to edit the picked project", () => {
+    expect(project({}).actions.text).toContain(
+      'href="#edit=p">Edit project</a>',
+    );
+  });
+
   it("describes a project without folders", () => {
     expect(project({}).words).toBe(
       "Web has no folders, so there is nothing to count. Add one, or delete the project.",

@@ -76,8 +76,32 @@ export function draftFromFolder(
   return { draft, words };
 }
 
+export function draftFromProject(
+  project: Project,
+  config: Config,
+): ProjectDraft {
+  const { id, name, clientId, color, ticketRegex, pollSeconds } = project;
+  const client = config.clients.find((c) => c.id === clientId);
+  const has = new Set(client?.connections?.map((c) => c.id));
+  return {
+    id,
+    name,
+    clientId,
+    client: newClient("", config),
+    color: color ?? "",
+    ticketRegex: ticketRegex ?? "",
+    pollMinutes: String((pollSeconds ?? 120) / 60),
+    paths: (project.paths ?? []).map(({ path, connectionId = "", repo }) => ({
+      path,
+      connectionId: has.has(connectionId) ? connectionId : "",
+      repo: repo ?? "",
+    })),
+  };
+}
+
 // shortcut: `~` and letter case are not resolved here; the daemon answers 409.
-const samePath = (path: string) => path.trim().replace(/(?<=.)[/\\]+$/, "");
+export const samePath = (path: string) =>
+  path.trim().replace(/(?<=.)[/\\]+$/, "");
 
 const isRepo = (repo: string) => {
   const parts = repo.trim().split("/");
@@ -149,7 +173,8 @@ export function toSaveBody(draft: ProjectDraft, config: Config): SaveBody {
     name: draft.name.trim(),
     ...(draft.color && { color: draft.color }),
     ...(draft.ticketRegex && { ticketRegex: draft.ticketRegex }),
-    pollSeconds: Number(draft.pollMinutes) * 60,
+    // Rounded so a saved 31 s does not come back as 31.000000000000004.
+    pollSeconds: Math.round(Number(draft.pollMinutes) * 60_000) / 1000,
     paths: draft.paths.map(({ path, connectionId, repo }) => ({
       path: path.trim(),
       // The daemon refuses a connection that the client does not have.
