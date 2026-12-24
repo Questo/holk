@@ -21,7 +21,11 @@ const HOOK_KINDS: readonly string[] = KINDS.filter((k) =>
   /^session\.(started|stopped|prompt|idle|waiting)$/.test(k),
 );
 
+export type TokenState = "missing" | "unchecked" | "ok" | "refused";
+
 export type ServerOptions = {
+  /** By connection id. Read on each request. A missing id is `unchecked`. */
+  tokenStates: ReadonlyMap<string, TokenState>;
   port: number;
   version: string;
   onShutdown: () => void;
@@ -149,11 +153,49 @@ function parseAssign(
   return { path: normalize(path), projectId };
 }
 
+/**
+ * The body of GET /api/config. It names each key, because a hand edit can add others
+ * inside an entry, and a stray `token` must not leave the daemon.
+ */
+function configView(
+  { mascot, clients, projects }: Config,
+  tokenStates: ServerOptions["tokenStates"],
+) {
+  return {
+    mascot,
+    clients: clients.map((c) => ({
+      id: c.id,
+      name: c.name,
+      color: c.color,
+      ticketRegex: c.ticketRegex,
+      connections: c.connections?.map((n) => ({
+        id: n.id,
+        provider: n.provider,
+        organization: n.organization,
+        tokenState: tokenStates.get(n.id) ?? "unchecked",
+      })),
+    })),
+    projects: projects.map((p) => ({
+      id: p.id,
+      clientId: p.clientId,
+      name: p.name,
+      color: p.color,
+      ticketRegex: p.ticketRegex,
+      pollSeconds: p.pollSeconds,
+      paths: p.paths?.map((r) => ({
+        path: r.path,
+        connectionId: r.connectionId,
+        repo: r.repo,
+      })),
+    })),
+  };
+}
+
 export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
-  const { store, getConfig, now = Date.now } = opts;
+  const { store, getConfig, tokenStates, now = Date.now } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -312,6 +354,12 @@ export function startServer(
         return json(res, 405, { error: "Method not allowed" });
       }
       return handleSessions(req.url ?? "", res);
+    }
+    if (path === "/api/config") {
+      if (req.method !== "GET") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      return json(res, 200, configView(getConfig(), tokenStates));
     }
     if (path?.startsWith("/api/") || path === "/api") {
       return json(res, 404, { error: "Not found" });
