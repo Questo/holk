@@ -7,12 +7,16 @@ import type { HookKind } from "@holk/shared";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.js";
 import { createLogger } from "./log.js";
-import { startServer } from "./server.js";
+import { startServer, type TokenState } from "./server.js";
 import { openStore, type Store } from "./store.js";
 
 const quiet = createLogger("error", () => {});
 // Options that only /api/usage reads.
-const noUsage = { store: {} as Store, getConfig: () => ({}) as Config };
+const noUsage = {
+  store: {} as Store,
+  getConfig: () => ({}) as Config,
+  tokenStates: new Map(),
+};
 const noHook = {
   onHook: () => {},
   onHookSent: () => {},
@@ -1053,6 +1057,137 @@ describe("GET /api/sessions", () => {
     expect((await sessions()).map((s) => s.id)).toEqual(["s1"]);
     clock.now = 5000;
     expect(await sessions()).toEqual([]);
+  });
+});
+
+describe("GET /api/config", () => {
+  const full: Config = {
+    port: 1,
+    logLevel: "info",
+    activeGapMinutes: 5,
+    mascot: false,
+    prices: { m: { input: 1, output: 0, cacheWrite: 0, cacheRead: 0 } },
+    clients: [
+      {
+        id: "c1",
+        name: "C1",
+        color: "#111111",
+        ticketRegex: "AB-\\d+",
+        connections: [
+          { id: "n1", provider: "azure-devops", organization: "org" },
+        ],
+      },
+    ],
+    projects: [
+      {
+        id: "p1",
+        clientId: "c1",
+        name: "P1",
+        color: "#222222",
+        ticketRegex: "CD-\\d+",
+        pollSeconds: 60,
+        paths: [{ path: "/work/a", connectionId: "n1", repo: "pr/repo" }],
+      },
+    ],
+  };
+  const expected = {
+    mascot: false,
+    clients: [
+      {
+        ...full.clients[0],
+        connections: [
+          {
+            id: "n1",
+            provider: "azure-devops",
+            organization: "org",
+            tokenState: "unchecked",
+          },
+        ],
+      },
+    ],
+    projects: full.projects,
+  };
+
+  async function configSetup(
+    config = full,
+    tokenStates = new Map<string, TokenState>(),
+  ) {
+    const srv = await startServer({
+      ...noHook,
+      tokenStates,
+      port: 0,
+      version: "1",
+      onShutdown: () => {},
+      log: quiet,
+      getConfig: () => config,
+    });
+    open.push(srv);
+    const get = async () => {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/api/config`);
+      return { status: res.status, body: await res.json() };
+    };
+    return { port: srv.port, get };
+  }
+
+  it("returns mascot, clients and projects with a tokenState per connection", async () => {
+    const { get } = await configSetup();
+    expect(await get()).toStrictEqual({ status: 200, body: expected });
+  });
+
+  it("reads the token state of each connection from daemon memory", async () => {
+    const tokenStates = new Map<string, TokenState>();
+    const { get } = await configSetup(full, tokenStates);
+    const state = async () =>
+      (await get()).body.clients[0].connections[0].tokenState;
+    expect(await state()).toBe("unchecked");
+    tokenStates.set("n1", "refused");
+    expect(await state()).toBe("refused");
+  });
+
+  it("gives empty lists for an empty config", async () => {
+    const { get } = await configSetup({
+      ...full,
+      mascot: true,
+      clients: [],
+      projects: [],
+    });
+    expect(await get()).toStrictEqual({
+      status: 200,
+      body: { mascot: true, clients: [], projects: [] },
+    });
+  });
+
+  it("drops keys that a hand edit added inside an entry", async () => {
+    const dirty = structuredClone(full) as Config;
+    const [client] = dirty.clients;
+    const [project] = dirty.projects;
+    for (const entry of [
+      client,
+      client?.connections?.[0],
+      project,
+      project?.paths?.[0],
+    ]) {
+      Object.assign(entry as object, { token: "secret", extra: 1 });
+    }
+    const { get } = await configSetup(dirty);
+    expect(await get()).toStrictEqual({ status: 200, body: expected });
+  });
+
+  it("gives 405 for other methods and keeps the Host and Origin checks", async () => {
+    const { port } = await configSetup();
+    const Host = `127.0.0.1:${port}`;
+    for (const method of ["PUT", "DELETE", "PATCH"]) {
+      const res = await raw(port, { Host }, method, "/api/config");
+      expect(res.status).toBe(405);
+      expect(JSON.parse(res.body)).toEqual({ error: expect.any(String) });
+    }
+    const foreign: Record<string, string>[] = [
+      { Host: "evil.com" },
+      { Host, Origin: "http://evil.com" },
+    ];
+    for (const headers of foreign) {
+      expect((await raw(port, headers, "GET", "/api/config")).status).toBe(403);
+    }
   });
 });
 
