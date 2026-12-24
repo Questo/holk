@@ -151,8 +151,8 @@ describe("createAzureDevOps check", () => {
   });
 
   it.each([
-    [1_000_000, { ok: true }],
-    [1_100_000, { ok: false, reason: "failed" }],
+    [8_300_000, { ok: true }],
+    [8_400_000, { ok: false, reason: "failed" }],
   ])("reads a body of about %i bytes as %o", async (size, expected) => {
     const fetch = fake(() => reply({ ...user, padding: "x".repeat(size) }));
     const result = await createAzureDevOps("org", TOKEN, fetch).check(signal());
@@ -192,13 +192,358 @@ describe("createAzureDevOps check", () => {
     expect(message).not.toContain(TOKEN);
     expect(message).not.toContain(basic.slice("Basic ".length));
   });
+});
 
-  it("answers poll with not implemented", async () => {
-    const provider = createAzureDevOps("org", TOKEN, fake());
-    expect(await provider.poll("project/repo", 0, signal())).toEqual({
-      ok: false,
-      reason: "failed",
-      message: "not implemented",
+describe("createAzureDevOps poll", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const ME = "me-id";
+  const CLOSED = "2026-12-20T10:00:00Z";
+  const me = { authenticatedUser: { id: ME, providerDisplayName: "Ada" } };
+  const pr = (id: number, extra: object = {}) => ({
+    pullRequestId: id,
+    title: `PR ${id}`,
+    creationDate: "2026-12-01T08:00:00Z",
+    createdBy: { id: "bob-id", displayName: "Bob" },
+    reviewers: [],
+    ...extra,
+  });
+  const reviewer = (id: string, vote: number, extra: object = {}) => ({
+    id,
+    displayName: id,
+    vote,
+    ...extra,
+  });
+  type Lists = Partial<Record<"active" | "completed" | "abandoned", unknown[]>>;
+  // Serves connectionData and pages of the PR lists, as $top and $skip ask.
+  const azure = (lists: Lists = {}) =>
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/connectionData")) return reply(me);
+      const status = url.searchParams.get(
+        "searchCriteria.status",
+      ) as keyof Lists;
+      const skip = Number(url.searchParams.get("$skip"));
+      const top = Number(url.searchParams.get("$top"));
+      return reply({ value: (lists[status] ?? []).slice(skip, skip + top) });
     });
+  const poll = (
+    lists: Lists = {},
+    repo = "proj/repo",
+    fetch = azure(lists),
+    abort = signal(),
+  ) => createAzureDevOps("org", TOKEN, fetch).poll(repo, 0, abort);
+  const events = async (lists: Lists, repo?: string) => {
+    const result = await poll(lists, repo);
+    expect(result).toMatchObject({ ok: true });
+    return result.ok ? result.events : [];
+  };
+
+  it("requests the user and the three lists one at a time, all pages", async () => {
+    let open = 0;
+    let most = 0;
+    const serve = azure({
+      active: Array.from({ length: 101 }, (_, i) => pr(i)),
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setImmediate(resolve));
+      open--;
+      return serve(input, init);
+    });
+    const since = Date.UTC(2026, 11, 1);
+    const result = await createAzureDevOps("org", TOKEN, fetch).poll(
+      "proj/repo",
+      since,
+      signal(),
+    );
+    expect(result.ok && result.events).toHaveLength(101);
+    expect(most).toBe(1);
+    const urls = fetch.mock.calls.map(([url]) => new URL(String(url)));
+    expect(
+      urls.map((u) => [
+        u.searchParams.get("searchCriteria.status"),
+        u.searchParams.get("$skip"),
+        u.searchParams.get("searchCriteria.minTime"),
+        u.searchParams.get("searchCriteria.queryTimeRangeType"),
+      ]),
+    ).toEqual([
+      [null, null, null, null],
+      ["active", "0", null, null],
+      ["active", "100", null, null],
+      ["completed", "0", "2026-12-01T00:00:00.000Z", "closed"],
+      ["abandoned", "0", "2026-12-01T00:00:00.000Z", "closed"],
+    ]);
+    expect(urls[1]?.pathname).toBe(
+      "/org/proj/_apis/git/repositories/repo/pullrequests",
+    );
+  });
+
+  it("maps PRs to events with the marker and forMe of ADR 0007", async () => {
+    const result = await events({
+      active: [pr(1, { reviewers: [reviewer(ME, 0), reviewer("eve", 0)] })],
+      completed: [pr(2, { closedDate: CLOSED })],
+      abandoned: [
+        pr(3, {
+          closedDate: CLOSED,
+          createdBy: { id: ME, displayName: "Ada" },
+          reviewers: [reviewer("eve", 0), reviewer(ME, 10)],
+        }),
+      ],
+    });
+    expect(
+      result.map((e) => [
+        e.itemId,
+        e.kind,
+        JSON.parse(e.dedupKey ?? "[]")[5],
+        "forMe" in e.payload && e.payload.forMe,
+      ]),
+    ).toEqual([
+      ["1", "pr.updated", "opened", false],
+      ["1", "pr.review_requested", ME, true],
+      ["1", "pr.review_requested", "eve", false],
+      ["2", "pr.updated", "opened", false],
+      ["2", "pr.closed", `completed:${CLOSED}`, false],
+      ["3", "pr.updated", "opened", false],
+      ["3", "pr.vote", `${ME}:10`, false],
+      ["3", "pr.closed", `abandoned:${CLOSED}`, false],
+    ]);
+    expect(result[0]?.time).toBe(Date.parse("2026-12-01T08:00:00Z"));
+    expect(result[4]).toMatchObject({
+      time: Date.parse(CLOSED),
+      payload: { outcome: "completed" },
+    });
+  });
+
+  it.each([
+    [10, "approved"],
+    [5, "approved"],
+    [-5, "rejected"],
+    [-10, "rejected"],
+    [0, undefined],
+  ])("maps the vote %i to %s", async (vote, expected) => {
+    const result = await events({
+      completed: [
+        pr(1, {
+          closedDate: CLOSED,
+          createdBy: { id: ME, displayName: "Ada" },
+          reviewers: [reviewer("eve", vote)],
+        }),
+      ],
+    });
+    const found = result.find((e) => e.kind === "pr.vote");
+    expect(found?.payload).toEqual(
+      expected && expect.objectContaining({ vote: expected, forMe: true }),
+    );
+  });
+
+  it("gives a vote event for every reviewer with a vote, teams too", async () => {
+    const result = await events({
+      active: [
+        pr(1, {
+          reviewers: [
+            reviewer("team", 10, { isContainer: true }),
+            reviewer("eve", 10),
+          ],
+        }),
+      ],
+    });
+    expect(
+      result.filter((e) => e.kind === "pr.vote").map((e) => e.payload.author),
+    ).toEqual(["team", "eve"]);
+  });
+
+  it("fills the row and builds the url from the config, encoded", async () => {
+    const [event] = await events({ active: [pr(7)] }, "my project/re?po#1");
+    expect(event).toEqual({
+      time: Date.parse("2026-12-01T08:00:00Z"),
+      kind: "pr.updated",
+      itemId: "7",
+      repo: "org/my project/re?po#1",
+      path: null,
+      branch: null,
+      dedupKey: JSON.stringify([
+        "azure-devops",
+        "org",
+        "org/my project/re?po#1",
+        "7",
+        "pr.updated",
+        "opened",
+      ]),
+      payload: {
+        url: "https://dev.azure.com/org/my%20project/_git/re%3Fpo%231/pullrequest/7",
+        author: "Bob",
+        title: "PR 7",
+        forMe: false,
+        change: "opened",
+      },
+    });
+  });
+
+  it("gives votes the poll time, or closedDate, and stable keys", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    const lists = {
+      active: [pr(1, { reviewers: [reviewer("eve", 10)] })],
+      completed: [
+        pr(2, { closedDate: CLOSED, reviewers: [reviewer("eve", 10)] }),
+      ],
+    };
+    const first = await events(lists);
+    vi.setSystemTime(2000);
+    const second = await events(lists);
+    const votes = (list: typeof first) =>
+      list.filter((e) => e.kind === "pr.vote").map((e) => e.time);
+    expect(votes(first)).toEqual([1000, Date.parse(CLOSED)]);
+    expect(votes(second)).toEqual([2000, Date.parse(CLOSED)]);
+    expect(second.map((e) => e.dedupKey)).toEqual(first.map((e) => e.dedupKey));
+  });
+
+  it.each(["", "repo", "a/b/c", "/repo", "proj/", "../repo", "proj/."])(
+    "fails on the repo %j with no request",
+    async (repo) => {
+      const fetch = azure();
+      const result = await poll({}, repo, fetch);
+      expect(result).toMatchObject({
+        ok: false,
+        reason: "failed",
+        message: expect.stringContaining("<project>/<repository>"),
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  // The abandoned list is the last request, so the events before it must be lost.
+  const lastAnswers = (answer: () => Promise<Response>) => {
+    const serve = azure({ active: [pr(1)] });
+    return vi.fn<typeof globalThis.fetch>(async (input, init) =>
+      String(input).includes("=abandoned") ? answer() : serve(input, init),
+    );
+  };
+
+  it.each([
+    ["refused", "status 401", async () => reply({}, { status: 401 })],
+    ["refused", "a redirect", async () => reply({}, { status: 302 })],
+    ["failed", "status 500", async () => reply({}, { status: 500 })],
+    ["failed", "a network error", () => Promise.reject(new Error(basic))],
+    ["failed", "no JSON", async () => new Response("<html>")],
+    ["failed", "a null body", async () => reply(null)],
+    ["failed", "no list", async () => reply({})],
+    [
+      "failed",
+      "a page over the size cap",
+      async () => reply({ value: [], padding: "x".repeat(8_400_000) }),
+    ],
+    ["failed", "a null PR", async () => reply({ value: [null] })],
+    ...[
+      { pullRequestId: "1" },
+      { title: 1 },
+      { creationDate: "soon" },
+      { createdBy: null },
+      { createdBy: { id: "x" } },
+      { reviewers: {} },
+      { reviewers: [null] },
+      { reviewers: [{ id: "x", displayName: "x", vote: 3 }] },
+      { closedDate: undefined },
+    ].map(
+      (bad) =>
+        [
+          "failed",
+          `a PR with ${JSON.stringify(bad)}`,
+          async () => reply({ value: [pr(2, { closedDate: CLOSED, ...bad })] }),
+        ] as const,
+    ),
+  ] as const)("is %s on %s, with no events", async (reason, _name, answer) => {
+    const fetch = lastAnswers(answer);
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toEqual({ ok: false, reason, message: expect.any(String) });
+    expect(JSON.stringify(result)).not.toContain(basic.slice("Basic ".length));
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("is refused for the Anonymous user, with no list request", async () => {
+    const fetch = fake(() =>
+      reply({
+        authenticatedUser: { id: "a", providerDisplayName: "Anonymous" },
+      }),
+    );
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toMatchObject({ ok: false, reason: "refused" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails on an abort between requests", async () => {
+    const controller = new AbortController();
+    const fetch = lastAnswers(async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    const result = await poll({}, "proj/repo", fetch, controller.signal);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives no events with no PRs", async () => {
+    expect(await poll()).toEqual({ ok: true, events: [] });
+  });
+
+  // Answers every list request with the same page, however far $skip is.
+  const endless = (size: number, stopAfter = Number.POSITIVE_INFINITY) => {
+    const page = Array.from({ length: size }, (_, i) => pr(i));
+    let lists = 0;
+    return vi.fn<typeof fetch>(async (input) => {
+      if (String(input).includes("connectionData")) return reply(me);
+      return reply({ value: ++lists > stopAfter ? [] : page });
+    });
+  };
+
+  it("fails a list that does not end within 100 pages", async () => {
+    const fetch = endless(100, 150);
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(fetch).toHaveBeenCalledTimes(101);
+  });
+
+  it("fails a page with more items than asked for", async () => {
+    const fetch = endless(101, 1);
+    const result = await poll({}, "proj/repo", fetch);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the poll time before the first request", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    const serve = azure({
+      active: [pr(1, { reviewers: [reviewer("eve", 10), reviewer(ME, 0)] })],
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      vi.setSystemTime(Date.now() + 5000);
+      return serve(input, init);
+    });
+    const result = await poll({}, "proj/repo", fetch);
+    expect(
+      result.ok &&
+        result.events
+          .filter((e) => e.kind !== "pr.updated")
+          .map((e) => [e.kind, e.time]),
+    ).toEqual([
+      ["pr.vote", 1000],
+      ["pr.review_requested", 1000],
+    ]);
+  });
+
+  it("is not forMe when I review my own PR", async () => {
+    const result = await events({
+      active: [
+        pr(1, {
+          createdBy: { id: ME, displayName: "Ada" },
+          reviewers: [reviewer(ME, 0)],
+        }),
+      ],
+    });
+    expect(
+      result.find((e) => e.kind === "pr.review_requested")?.payload.forMe,
+    ).toBe(false);
   });
 });
