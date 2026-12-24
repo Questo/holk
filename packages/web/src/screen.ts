@@ -48,15 +48,18 @@ export type FieldError = { field: string; message: string };
 
 export type Step<S> = {
   state: S;
-  /** The `name` of the field to focus. */
+  /** The `name` of the element to focus, buttons included. */
   focus?: string;
-  /** The route to go to. */
+  /** A full hash such as `#project=…`, or "" for the list: test `!== undefined`. */
   go?: string;
   done?: { message: string; rowKey: string };
 };
 
 export type Form<S> = {
-  /** `arg` is the route. Null shows the list. */
+  /**
+   * `arg` is the text after `=`, percent-decoded, or "" for `#add`. The entry
+   * picks the form from the route. Null shows the list.
+   */
   open(arg: string, state: State): Promise<Step<S> | null>;
   view(s: S, busy: boolean): Html;
   say(s: S): Say;
