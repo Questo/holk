@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { configDir, dataDir } from "@holk/os";
+import { configDir, dataDir, startTray } from "@holk/os";
 import { run } from "./cli.js";
 
 // Reads package.json at runtime. Bundling needs another way (later step).
@@ -19,4 +19,5 @@ process.exitCode = await run(process.argv.slice(2), {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
   signal: ac.signal,
+  startTray,
 });

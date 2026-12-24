@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, startDaemon } from "@holk/daemon";
+import type { startTray } from "@holk/os";
 
 export type Ctx = {
   configDir: string;
@@ -10,6 +11,8 @@ export type Ctx = {
   err: (s: string) => void;
   /** Aborts a running `start`, like SIGINT or SIGTERM. */
   signal?: AbortSignal;
+  /** Required, so that a test cannot fall back to the real tray. */
+  startTray: typeof startTray;
 };
 
 const USAGE = "Usage: holk <start|stop|status>\n";
@@ -22,10 +25,12 @@ async function start(c: Ctx, configPath: string): Promise<number> {
     version: c.version,
   });
   c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
+  const stopTray = c.startTray({ warn: (m) => c.err(`${m}\n`) });
   const close = () => void daemon.close();
   if (c.signal?.aborted) close();
   c.signal?.addEventListener("abort", close, { once: true });
   await daemon.stopped;
+  stopTray();
   return 0;
 }
 
