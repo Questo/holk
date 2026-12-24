@@ -196,11 +196,18 @@ function addEvents(
   const closedAt =
     status === "active" ? undefined : Date.parse(pr.closedDate as string);
 
-  events.push({
-    ...row(Date.parse(pr.creationDate), "pr.updated", "opened"),
-    kind: "pr.updated",
-    payload: { ...base(creator, false), change: "opened" },
-  });
+  // An event after `now` could move `since` past a close this poll missed,
+  // so it waits for the next poll. A PR closed after `now` waits as a whole.
+  if (closedAt !== undefined && closedAt > now) return;
+
+  const created = Date.parse(pr.creationDate);
+  if (created <= now) {
+    events.push({
+      ...row(created, "pr.updated", "opened"),
+      kind: "pr.updated",
+      payload: { ...base(creator, false), change: "opened" },
+    });
+  }
   for (const reviewer of pr.reviewers) {
     const vote = VOTES.get(reviewer.vote as 0);
     if (vote === undefined) {
@@ -227,8 +234,6 @@ function addEvents(
       payload: { ...base(creator, false), outcome: status },
     });
   }
-  // A thread event after `now` could move `since` past a close this poll missed,
-  // so it waits for the next poll.
   for (const thread of threads) {
     if (isRefUpdate(thread)) {
       const pusher = thread.comments[0]?.author.displayName;
@@ -241,12 +246,19 @@ function addEvents(
       });
       continue;
     }
-    const counted = thread.comments.filter(isText);
-    // Comment IDs count up in a thread.
+    // Comment IDs count up in a thread. My deleted comments count too, so a
+    // deletion does not turn a reply into a new key. They are not validated.
     const myFirst = Math.min(
-      ...counted.filter((c) => c.author.id === me).map((c) => c.id),
+      ...thread.comments
+        .filter(
+          (c) =>
+            c.commentType === "text" &&
+            c.author?.id === me &&
+            Number.isInteger(c.id),
+        )
+        .map((c) => c.id),
     );
-    for (const comment of counted) {
+    for (const comment of thread.comments.filter(isText)) {
       const time = Date.parse(comment.publishedDate);
       if (time > now) continue;
       const kind = comment.content.toLowerCase().includes(mention)

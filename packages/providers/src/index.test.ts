@@ -370,8 +370,8 @@ describe("createAzureDevOps poll", () => {
     expect(
       await comments([
         thread(5, [
-          // Neither of these makes a later comment a reply.
-          comment(1, { author: mineBy, isDeleted: true, content: undefined }),
+          // My system comment does not make a later comment a reply.
+          comment(1, { isDeleted: true, content: undefined }),
           comment(2, { author: mineBy, commentType: "system" }),
           comment(3),
           comment(4, { commentType: "codeChange" }),
@@ -524,6 +524,51 @@ describe("createAzureDevOps poll", () => {
     expect(await markers()).toEqual(["5:1", "5:2", "6"]);
   });
 
+  it("leaves a new PR and a whole closed PR after the poll time", async () => {
+    const now = Date.parse("2026-12-02T09:00:00Z");
+    vi.useFakeTimers({ now });
+    const later = "2026-12-02T09:00:00.001Z";
+    const lists = {
+      active: [pr(1, { creationDate: later, reviewers: [reviewer("eve", 0)] })],
+      completed: [
+        pr(2, { closedDate: later, reviewers: [reviewer("eve", 10)] }),
+      ],
+    };
+    const found = async () => {
+      const result = await poll(
+        lists,
+        "proj/repo",
+        azure(lists, { 2: [thread(5, [comment(1)])] }),
+      );
+      return result.ok
+        ? result.events.map((e) => `${e.itemId} ${e.kind}`)
+        : result;
+    };
+    expect(await found()).toEqual(["1 pr.review_requested"]);
+    vi.setSystemTime(now + 1);
+    expect(await found()).toEqual([
+      "1 pr.updated",
+      "1 pr.review_requested",
+      "2 pr.updated",
+      "2 pr.vote",
+      "2 pr.closed",
+      "2 pr.comment",
+    ]);
+  });
+
+  it("keeps a reply a reply after my comment is deleted", async () => {
+    const gone = { isDeleted: true, content: undefined };
+    expect(
+      await comments([
+        thread(5, [comment(1, { ...gone, author: mineBy }), comment(2)]),
+        thread(6, [comment(1, { ...gone, author: undefined }), comment(2)]),
+      ]),
+    ).toEqual([
+      ["5:2", "pr.reply", true],
+      ["6:2", "pr.comment", false],
+    ]);
+  });
+
   it("maps PRs to events with the marker and forMe of ADR 0007", async () => {
     const result = await events({
       active: [pr(1, { reviewers: [reviewer(ME, 0), reviewer("eve", 0)] })],
@@ -626,7 +671,8 @@ describe("createAzureDevOps poll", () => {
   });
 
   it("gives votes the poll time, or closedDate, and stable keys", async () => {
-    vi.useFakeTimers({ now: 1000 });
+    const start = Date.parse(CLOSED);
+    vi.useFakeTimers({ now: start + 1000 });
     const lists = {
       active: [pr(1, { reviewers: [reviewer("eve", 10)] })],
       completed: [
@@ -634,12 +680,12 @@ describe("createAzureDevOps poll", () => {
       ],
     };
     const first = await events(lists);
-    vi.setSystemTime(2000);
+    vi.setSystemTime(start + 2000);
     const second = await events(lists);
     const votes = (list: typeof first) =>
       list.filter((e) => e.kind === "pr.vote").map((e) => e.time);
-    expect(votes(first)).toEqual([1000, Date.parse(CLOSED)]);
-    expect(votes(second)).toEqual([2000, Date.parse(CLOSED)]);
+    expect(votes(first)).toEqual([start + 1000, start]);
+    expect(votes(second)).toEqual([start + 2000, start]);
     expect(second.map((e) => e.dedupKey)).toEqual(first.map((e) => e.dedupKey));
   });
 
