@@ -627,7 +627,7 @@ describe("createAzureDevOps poll", () => {
     );
   });
 
-  it("gives no vote event for a team, only for its members", async () => {
+  it("gives a vote event for every reviewer with a vote, teams too", async () => {
     const result = await events({
       active: [
         pr(1, {
@@ -640,7 +640,7 @@ describe("createAzureDevOps poll", () => {
     });
     expect(
       result.filter((e) => e.kind === "pr.vote").map((e) => e.payload.author),
-    ).toEqual(["eve"]);
+    ).toEqual(["team", "eve"]);
   });
 
   it("fills the row and builds the url from the config, encoded", async () => {

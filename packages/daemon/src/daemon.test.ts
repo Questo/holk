@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -643,5 +644,230 @@ describe("POST /api/assign", () => {
     await req;
     expect(rulesIn(opts.configPath)).toEqual([{ path: "/w/a" }]);
     expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
+  });
+});
+
+describe("POST /api/config", () => {
+  const conn = { id: "n1", provider: "azure-devops", organization: "org" };
+  const client = { id: "c1", name: "C1", connections: [conn] };
+  const project = { id: "p1", clientId: "c1", name: "P1" };
+  const saved = {
+    clients: [client],
+    projects: [{ ...project, paths: [{ path: "/w/a" }] }],
+  };
+  const post = (port: number, body: unknown) =>
+    fetch(`http://127.0.0.1:${port}/api/config`, {
+      method: "POST",
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const fileOf = (configPath: string) =>
+    JSON.parse(readFileSync(configPath, "utf8"));
+  const view = async (port: number) =>
+    (await fetch(`http://127.0.0.1:${port}/api/config`)).json();
+  const unchanged = async (
+    body: unknown,
+    status: number,
+    config: object = saved,
+  ) => {
+    const { port, opts, lines } = await assignSetup(config);
+    const before = readFileSync(opts.configPath, "utf8");
+    const res = await post(port, body);
+    const text = await res.text();
+    expect(res.status).toBe(status);
+    expect(JSON.parse(text)).toEqual({ error: expect.any(String) });
+    expect(readFileSync(opts.configPath, "utf8")).toBe(before);
+    return { text, lines };
+  };
+
+  it("adds a client and a project and saves mascot in one write", async () => {
+    const { port, opts } = await assignSetup({});
+    const res = await post(port, { mascot: false, client, project });
+    expect(res.status).toBe(204);
+    expect(fileOf(opts.configPath)).toMatchObject({
+      mascot: false,
+      clients: [client],
+      projects: [project],
+    });
+    expect(await view(port)).toMatchObject({
+      mascot: false,
+      clients: [{ id: "c1" }],
+      projects: [{ id: "p1" }],
+    });
+  });
+
+  it("replaces the entry with a known id", async () => {
+    const { port, opts } = await assignSetup(saved);
+    const res = await post(port, {
+      client: { ...client, name: "New" },
+      project,
+    });
+    expect(res.status).toBe(204);
+    expect(fileOf(opts.configPath).clients).toEqual([
+      { ...client, name: "New" },
+    ]);
+    expect(fileOf(opts.configPath).projects).toEqual([project]);
+  });
+
+  it.each([{ mascot: false }, { client }, { project }])(
+    "gives 204 for one key alone %#",
+    async (body) => {
+      const { port } = await assignSetup(saved);
+      expect((await post(port, body)).status).toBe(204);
+    },
+  );
+
+  it("writes only SPEC 10 keys", async () => {
+    const { port, opts } = await assignSetup({});
+    const res = await post(port, {
+      extra: 1,
+      client: {
+        ...client,
+        extra: 1,
+        connections: [{ ...conn, extra: 1, token: "" }],
+      },
+      project: { ...project, extra: 1, paths: [{ path: "/w/a", extra: 1 }] },
+    });
+    expect(res.status).toBe(204);
+    const file = fileOf(opts.configPath);
+    expect(file.extra).toBeUndefined();
+    expect(file.clients).toStrictEqual([client]);
+    expect(file.projects).toStrictEqual([
+      { ...project, paths: [{ path: "/w/a" }] },
+    ]);
+  });
+
+  it("replaces ~ in a new path and keeps a saved path as it is", async () => {
+    const home = mkdtempSync(join(tmpdir(), "holk-home-"));
+    vi.stubEnv("HOME", home);
+    try {
+      const { port, opts } = await assignSetup({
+        ...saved,
+        projects: [{ ...project, paths: [{ path: "~/old/" }] }],
+      });
+      const paths = [{ path: "~/old/" }, { path: "~/new/./x/" }, { path: "~" }];
+      const res = await post(port, { project: { ...project, paths } });
+      expect(res.status).toBe(204);
+      expect(rulesIn(opts.configPath)).toEqual([
+        { path: "~/old/" },
+        { path: join(home, "new/x") },
+        { path: home },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("stores a new path as its main repository root", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "holk-repo-")));
+    execFileSync("git", ["-C", dir, "init", "-q"]);
+    mkdirSync(join(dir, "sub"));
+    const { port, opts } = await assignSetup(saved);
+    const res = await post(port, {
+      project: { ...project, paths: [{ path: join(dir, "sub") }] },
+    });
+    expect(res.status).toBe(204);
+    expect(rulesIn(opts.configPath)).toEqual([{ path: dir }]);
+  });
+
+  const withPath = (path: unknown, extra: object = {}) => ({
+    project: { ...project, paths: [{ path, ...extra }] },
+  });
+  const withConn = (c: object) => ({
+    client: { ...client, connections: [{ ...conn, ...c }] },
+  });
+  it.each<[string, unknown]>([
+    ["bad JSON", "{bad"],
+    ["a null body", "null"],
+    ["an array body", "[]"],
+    ["none of the keys", { extra: 1 }],
+    ["a text mascot", { mascot: "yes" }],
+    ["a null mascot", { mascot: null }],
+    ["a null client", { client: null }],
+    ["a text project", { project: "p" }],
+    ["a client without id", { client: { name: "x" } }],
+    ["a number name", { project: { ...project, name: 1 } }],
+    ["a bad ticketRegex", { project: { ...project, ticketRegex: "(" } }],
+    ["a pollSeconds of 0", { project: { ...project, pollSeconds: 0 } }],
+    ["an unknown clientId", { project: { ...project, clientId: "no" } }],
+    ["connections not a list", { client: { ...client, connections: 1 } }],
+    ["paths not a list", { project: { ...project, paths: 1 } }],
+    ["a path that is not an object", { project: { ...project, paths: [1] } }],
+    ["a bad organization", withConn({ organization: "a/b" })],
+    ["a number token", withConn({ token: 1 })],
+    ["a bad repo", withPath("/w/b", { repo: "a/.." })],
+    ["a relative path", withPath("w/b")],
+    ["a ~user path", withPath("~bob/x")],
+    ["a number path", withPath(5)],
+    ["an unknown connectionId", withPath("/w/b", { connectionId: "no" })],
+    ["a saved connection left out", { client: { ...client, connections: [] } }],
+    ["a client without connections", { client: { id: "c1", name: "C1" } }],
+  ])("gives 400 for %s", async (_n, body) => {
+    const { lines } = await unchanged(body, 400);
+    expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
+  });
+
+  it("accepts a connectionId of a connection in the same body", async () => {
+    const { port } = await assignSetup({});
+    const res = await post(port, {
+      client,
+      ...withPath("/w/a", { connectionId: "n1", repo: "a/b" }),
+    });
+    expect(res.status).toBe(204);
+  });
+
+  it.each([
+    ["twice in one project", [{ path: "/w/b" }, { path: "/w/b/" }]],
+    ["of another project", [{ path: "/w/a" }]],
+  ])("gives 409 for a path %s", async (_n, paths) => {
+    await unchanged({ project: { ...project, id: "p2", paths } }, 409);
+  });
+
+  it.each(["{bad", '{"nope":1}'])(
+    "gives 409 and keeps an invalid config file %s",
+    async (text) => {
+      const { port, opts } = await assignSetup(saved);
+      writeFileSync(opts.configPath, text);
+      const res = await post(port, { mascot: false });
+      expect(res.status).toBe(409);
+      expect(readFileSync(opts.configPath, "utf8")).toBe(text);
+    },
+  );
+
+  it("gives 413 for a body over 64 KB", async () => {
+    await unchanged({ mascot: false, x: "a".repeat(64 * 1024) }, 413);
+  });
+
+  it("gives 405 for a wrong method", async () => {
+    const { port } = await assignSetup(saved);
+    const res = await fetch(`http://127.0.0.1:${port}/api/config`, {
+      method: "DELETE",
+    });
+    expect(res.status).toBe(405);
+  });
+
+  it("gives 503 for a token, saves nothing and does not repeat it", async () => {
+    const { text, lines } = await unchanged(
+      { mascot: false, ...withConn({ token: "s3cret" }) },
+      503,
+    );
+    expect(text + lines.join()).not.toContain("s3cret");
+  });
+
+  it("does not repeat a token in a 400 response", async () => {
+    const { text, lines } = await unchanged(
+      '{"client":{"token":"s3cret",',
+      400,
+    );
+    expect(text + lines.join()).not.toContain("s3cret");
+  });
+
+  it("returns 500 and logs one error when the write fails", async () => {
+    const { port, opts, lines } = await assignSetup(saved);
+    mkdirSync(`${realpathSync(opts.configPath)}.${process.pid}.tmp`);
+    const res = await post(port, { mascot: false });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Internal error" });
+    expect(lines.filter((l) => l.startsWith("error "))).toHaveLength(1);
+    expect(await view(port)).toMatchObject({ mascot: true });
   });
 });
