@@ -1,5 +1,5 @@
 // Covers: packages/daemon/src/log-reader.ts (scanLogs), with parse-log-line.ts and store.ts.
-// Synced to the working tree on branch issue-105-store-provider-events, based on main a393cff (issue #105: store.ts adds appendAll() and newestPrTime()).
+// Synced to the working tree on branch issue-204-read-state-news-query, based on main 69a08d1 (issue #204: store.ts adds read_events, news() and markRead()).
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
