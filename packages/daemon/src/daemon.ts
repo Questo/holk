@@ -5,6 +5,7 @@ import { loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
 import { createRootSaver } from "./projects.js";
+import { saveConfig } from "./save.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
 
@@ -87,6 +88,13 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
           config = r.config;
           return r.path;
+        });
+        pending.add(p);
+        return p.finally(() => pending.delete(p));
+      },
+      onSave: (body) => {
+        const p = saveConfig(o.configPath, store, body).then((next) => {
+          config = next;
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));

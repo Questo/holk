@@ -17,7 +17,18 @@ export class DuplicateRuleError extends Error {
 }
 
 // norm turns "/" and "//" into "", but those mean the root; "" stays "".
-const key = (p: string) => norm(p) || (p ? "/" : "");
+export const key = (p: string) => norm(p) || (p ? "/" : "");
+
+/** The path a new rule stores: the main repository root, else the saved root. */
+export async function resolveRoot(
+  rawPath: string,
+  store: Pick<Store, "getRoot">,
+) {
+  const clean = key(rawPath);
+  const gitRoot = await mainRepoRoot(clean);
+  const path = key(gitRoot ?? store.getRoot(clean) ?? clean);
+  return { clean, gitRoot, path };
+}
 
 export async function assignPath(
   configFile: string,
@@ -25,9 +36,7 @@ export async function assignPath(
   rawPath: string,
   projectId: string,
 ): Promise<{ path: string; config: Config }> {
-  const clean = key(rawPath);
-  const gitRoot = await mainRepoRoot(clean);
-  const path = key(gitRoot ?? store.getRoot(clean) ?? clean);
+  const { clean, gitRoot, path } = await resolveRoot(rawPath, store);
   const config = await updateConfig(configFile, (c) => {
     const project = c.projects.find((p) => p.id === projectId);
     if (!project)

@@ -7,9 +7,19 @@ import type { AddressInfo } from "node:net";
 import { isAbsolute, normalize } from "node:path";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
 import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
-import { type Config, ConfigInvalidError } from "./config.js";
+import {
+  type Config,
+  ConfigChangeError,
+  ConfigInvalidError,
+} from "./config.js";
 import type { Logger } from "./log.js";
 import { createProjectMapper } from "./projects.js";
+import {
+  BadFieldError,
+  KeyringUnavailableError,
+  parseSave,
+  type SaveBody,
+} from "./save.js";
 import { sessionRows } from "./sessions.js";
 import type { Store } from "./store.js";
 import { type Mapper, usageRows } from "./usage.js";
@@ -39,6 +49,8 @@ export type ServerOptions = {
   onHookSent: (cwd: string) => void;
   /** Adds a path rule and resolves with the stored path. */
   onAssign: (path: string, projectId: string) => Promise<string>;
+  /** Saves the body of POST /api/config. */
+  onSave: (body: SaveBody) => Promise<void>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
 };
@@ -195,7 +207,7 @@ export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
-  const { store, getConfig, tokenStates, now = Date.now } = opts;
+  const { store, getConfig, tokenStates, onSave, now = Date.now } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -255,6 +267,34 @@ export function startServer(
         return json(res, 409, { error: err.message });
       }
       log.error(`assign failed: ${msg(err)}`);
+      return json(res, 500, { error: "Internal error" });
+    }
+  }
+
+  async function handleSave(req: IncomingMessage, res: ServerResponse) {
+    const body = await readBody(req, MAX_BODY);
+    if (body === null) {
+      res.setHeader("connection", "close");
+      return json(res, 413, { error: "Body too large" });
+    }
+    try {
+      await onSave(parseSave(body));
+      res.writeHead(204).end();
+    } catch (err) {
+      // ConfigChangeError: the file was valid, so the posted entry is not.
+      if (err instanceof BadFieldError || err instanceof ConfigChangeError) {
+        return json(res, 400, { error: err.message });
+      }
+      if (
+        err instanceof DuplicateRuleError ||
+        err instanceof ConfigInvalidError
+      ) {
+        return json(res, 409, { error: err.message });
+      }
+      if (err instanceof KeyringUnavailableError) {
+        return json(res, 503, { error: err.message });
+      }
+      log.error(`config save failed: ${msg(err)}`);
       return json(res, 500, { error: "Internal error" });
     }
   }
@@ -356,6 +396,7 @@ export function startServer(
       return handleSessions(req.url ?? "", res);
     }
     if (path === "/api/config") {
+      if (req.method === "POST") return void handleSave(req, res);
       if (req.method !== "GET") {
         return json(res, 405, { error: "Method not allowed" });
       }

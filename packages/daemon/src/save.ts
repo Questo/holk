@@ -1,0 +1,188 @@
+import { homedir } from "node:os";
+import { isAbsolute, normalize } from "node:path";
+import { DuplicateRuleError, key, resolveRoot } from "./assign.js";
+import {
+  type Client,
+  type Config,
+  isObj,
+  type Project,
+  updateConfig,
+} from "./config.js";
+import type { Store } from "./store.js";
+
+export class BadFieldError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BadFieldError";
+  }
+}
+
+export class KeyringUnavailableError extends Error {
+  constructor() {
+    super("The keyring is not available");
+    this.name = "KeyringUnavailableError";
+  }
+}
+
+export type SaveBody = {
+  mascot?: unknown;
+  client?: Record<string, unknown>;
+  project?: Record<string, unknown>;
+};
+
+// A value of the wrong type stays as it is, so the config check rejects it.
+const pick = (v: unknown, keys: string[]) =>
+  isObj(v) ? Object.fromEntries(keys.map((k) => [k, v[k]])) : v;
+const each = (v: unknown, change: (item: unknown) => unknown) =>
+  Array.isArray(v) ? v.map(change) : v;
+const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const field = (v: unknown, k: string) => (isObj(v) ? v[k] : undefined);
+
+/** Keeps the SPEC 10 keys only. Throws for a body that cannot be saved. */
+export function parseSave(body: string): SaveBody {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    // Not the parser message: it quotes the body, which can hold a token.
+    throw new BadFieldError("Body is not valid JSON");
+  }
+  if (!isObj(v)) throw new BadFieldError("Body must be an object");
+  const { mascot, client, project } = v;
+  if (mascot === undefined && client === undefined && project === undefined) {
+    throw new BadFieldError("Body needs mascot, client or project");
+  }
+  for (const [name, entry] of Object.entries({ client, project })) {
+    if (entry !== undefined && !isObj(entry)) {
+      throw new BadFieldError(`${name} must be an object`);
+    }
+  }
+  let hasToken = false;
+  for (const n of items(field(client, "connections"))) {
+    const token = field(n, "token");
+    if (token !== undefined && typeof token !== "string") {
+      throw new BadFieldError("token must be a string");
+    }
+    if (token) hasToken = true;
+  }
+  if (hasToken) throw new KeyringUnavailableError();
+
+  const save: SaveBody = { mascot };
+  if (isObj(client)) {
+    save.client = {
+      ...(pick(client, ["id", "name", "color", "ticketRegex"]) as object),
+      connections: each(client.connections, (n) =>
+        pick(n, ["id", "provider", "organization"]),
+      ),
+    };
+  }
+  if (isObj(project)) {
+    save.project = {
+      ...(pick(project, [
+        "id",
+        "clientId",
+        "name",
+        "color",
+        "ticketRegex",
+        "pollSeconds",
+      ]) as object),
+      paths: each(project.paths, (r) =>
+        pick(r, ["path", "connectionId", "repo"]),
+      ),
+    };
+  }
+  return save;
+}
+
+function upsert<T extends { id: string }>(list: T[], entry: T): void {
+  const i = list.findIndex((e) => e.id === entry.id);
+  if (i < 0) list.push(entry);
+  else list[i] = entry;
+}
+
+function putClient(config: Config, client: Client): void {
+  const kept = new Set(
+    items(client.connections).map((n) => field(n, "id") as string),
+  );
+  const old = config.clients.find((c) => c.id === client.id);
+  const left = old?.connections?.find((n) => !kept.has(n.id));
+  if (left) throw new BadFieldError(`Connection is left out: ${left.id}`);
+  upsert(config.clients, client);
+}
+
+function checkConnectionIds(config: Config, project: Project): void {
+  const client = config.clients.find((c) => c.id === project.clientId);
+  // An unknown clientId is left to the config check.
+  if (!client) return;
+  const known = new Set<unknown>(
+    items(client.connections).map((n) => field(n, "id")),
+  );
+  for (const r of items(project.paths)) {
+    const id = field(r, "connectionId");
+    if (id !== undefined && !known.has(id)) {
+      throw new BadFieldError("connectionId is not a connection of the client");
+    }
+  }
+}
+
+function checkDuplicatePaths(config: Config): void {
+  const seen = new Set<string>();
+  for (const p of config.projects) {
+    for (const r of items(p.paths)) {
+      const path = field(r, "path");
+      if (typeof path !== "string") continue;
+      if (seen.has(key(path))) {
+        throw new DuplicateRuleError(`Path is in the config twice: ${path}`);
+      }
+      seen.add(key(path));
+    }
+  }
+}
+
+type Root = Awaited<ReturnType<typeof resolveRoot>>;
+
+/** Looks up each posted path before the write, because the change cannot wait. */
+async function lookUp(store: Pick<Store, "getRoot">, project: unknown) {
+  const roots = new Map<string, Root>();
+  // shortcut: one git call per posted path, saved ones too; skip those if a save gets slow.
+  for (const r of items(field(project, "paths"))) {
+    const raw = field(r, "path");
+    if (typeof raw !== "string") continue;
+    const full = raw.replace(/^~(?=\/|$)/, () => homedir());
+    // A relative path is an error only if it is not a saved one.
+    if (isAbsolute(full)) {
+      roots.set(raw, await resolveRoot(normalize(full), store));
+    }
+  }
+  return roots;
+}
+
+export async function saveConfig(
+  configFile: string,
+  store: Pick<Store, "getRoot" | "setRoot">,
+  { mascot, client, project }: SaveBody,
+): Promise<Config> {
+  const roots = await lookUp(store, project);
+  return updateConfig(configFile, (config) => {
+    if (mascot !== undefined) config.mascot = mascot as boolean;
+    if (client) putClient(config, client as unknown as Client);
+    if (project) {
+      const saved = new Set(
+        config.projects.flatMap((p) => p.paths?.map((r) => r.path) ?? []),
+      );
+      const paths = each(project.paths, (r) => {
+        const raw = field(r, "path");
+        if (typeof raw !== "string" || saved.has(raw)) return r;
+        const root = roots.get(raw);
+        if (!root) throw new BadFieldError("path must be an absolute path");
+        if (root.gitRoot) store.setRoot(root.clean, root.gitRoot);
+        return { ...(r as object), path: root.path };
+      });
+      const entry = { ...project, paths } as unknown as Project;
+      checkConnectionIds(config, entry);
+      upsert(config.projects, entry);
+      checkDuplicatePaths(config);
+    }
+    return config;
+  });
+}
