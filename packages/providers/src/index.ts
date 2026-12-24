@@ -69,7 +69,7 @@ type PullRequest = {
   creationDate: string;
   closedDate?: string;
   createdBy: Identity;
-  reviewers: (Identity & { vote: number; isContainer?: boolean })[];
+  reviewers: (Identity & { vote: number })[];
 };
 
 // ADR 0002: 0 gives no event.
@@ -163,8 +163,7 @@ function toEvents(
               reviewer.id === me && pr.createdBy.id !== me,
             ),
           });
-        } else if (!reviewer.isContainer) {
-          // A team cannot vote: its vote repeats a member's, maybe my own.
+        } else {
           const mine = pr.createdBy.id === me && reviewer.id !== me;
           events.push({
             ...row(
