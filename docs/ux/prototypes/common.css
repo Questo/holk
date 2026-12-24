@@ -1,0 +1,26 @@
+/* The prototype bar, not part of any design. */
+.bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 8px 32px;
+  font:
+    13px system-ui,
+    sans-serif;
+  background: #111;
+  color: #ddd;
+}
+.bar a {
+  margin-right: 10px;
+  text-decoration: none;
+}
+.bar a[aria-current] {
+  color: #fff;
+  text-decoration: underline;
+}
+.bar p {
+  max-width: 60ch;
+}

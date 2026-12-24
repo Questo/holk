@@ -56,6 +56,8 @@ Accessibility, Open questions.
 - Read the SPEC and the brief before you draft.
 - Start from the pain points in the brief. Keep each screen focused on one goal.
 - Use only data that the SPEC provides. If data is missing, write "needs SPEC change".
+- Follow `docs/ux/design-system.md`. Propose palette or rule changes to the user, do not
+  make them. Link to its color values, do not copy them.
 - Do not add features. Do not design what the brief does not ask for.
 - Keep the layout small and simple. Hold the rule "Keep it simple" from `CLAUDE.md`.
 - Cite SPEC sections and ADRs by link. Do not copy their text.

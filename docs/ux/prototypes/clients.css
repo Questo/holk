@@ -1,0 +1,196 @@
+/* Clients & projects. Loaded after pellet.css. */
+main {
+  grid-column: 2 / -1;
+  max-width: 920px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.title h1 {
+  margin: 0 auto 0 0;
+}
+.button.strong {
+  background: var(--ink);
+  color: var(--page);
+}
+.link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.need .side {
+  text-align: right;
+}
+
+/* A client's boxes hang on one pole. */
+.pole {
+  margin-top: 34px;
+}
+.pole .need {
+  position: relative;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+}
+.pole .need::before {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px 40px;
+  width: 4px;
+  background: var(--roof);
+}
+.pole .client::before {
+  top: 40px;
+}
+.pole .need:last-child::before {
+  bottom: 50%;
+}
+.pole .client:last-child::before {
+  display: none;
+}
+.pole .box {
+  position: relative;
+  width: 34px;
+  margin-inline: auto;
+}
+.pole .client .box {
+  width: 60px;
+}
+.client h2 {
+  margin: 4px 0 0;
+}
+.client .name {
+  font-size: 24px;
+  letter-spacing: -0.015em;
+}
+
+.fields {
+  display: grid;
+  gap: 20px;
+  max-width: 720px;
+  justify-items: start;
+}
+.fields > *,
+.fields label {
+  width: 100%;
+}
+.fields .link {
+  width: auto;
+}
+.fields label {
+  display: block;
+  font-weight: 600;
+}
+.fields input:not([type="radio"]),
+.fields select {
+  display: block;
+  width: 100%;
+  height: 42px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 2px solid var(--soft);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.fields ::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.fields input[type="number"] {
+  width: 90px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.pair .link {
+  justify-self: start;
+}
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+legend {
+  padding: 0;
+  font-weight: 600;
+}
+.inner {
+  display: grid;
+  gap: 20px;
+  padding-left: 18px;
+  border-left: 4px solid var(--roof);
+}
+.inner > legend {
+  padding-bottom: 8px;
+  font-size: 21px;
+}
+.colors label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  margin: 8px 4px 0 0;
+  padding: 6px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.colors input {
+  position: absolute;
+  opacity: 0;
+}
+.colors .box {
+  width: 38px;
+}
+.colors label:has(:checked) {
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.colors label:has(:checked) .hole {
+  fill: var(--lamp);
+}
+.colors label:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.hint {
+  margin-top: 5px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.editor details .fields {
+  margin-top: 14px;
+}
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 24px;
+}
+@media (max-width: 860px) {
+  .need .side {
+    grid-column: 2;
+    text-align: left;
+  }
+  .need p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 560px) {
+  .title h1 {
+    width: 100%;
+  }
+}
