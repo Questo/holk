@@ -66,15 +66,17 @@ describe("index.html", () => {
   });
 });
 
-describe("dashboard.css", () => {
-  const css = read("dashboard.css");
-  const [wide = "", middle = ""] = css.split("@media (max-width: 1240px)");
-
+describe("guide.css", () => {
   it("hides the tail while the bubble is hidden", () => {
-    expect(css).toMatch(
+    expect(read("guide.css")).toMatch(
       /\.guide:has\(\.bubble\[hidden\]\)::after\s*{\s*display: none;/,
     );
   });
+});
+
+describe("dashboard.css", () => {
+  const css = read("dashboard.css");
+  const [wide = "", middle = ""] = css.split("@media (max-width: 1240px)");
 
   it("puts Usage in a third column when wide", () => {
     expect(wide).toMatch(/main\s*{\s*grid-column: 2;/);

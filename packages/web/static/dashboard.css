@@ -2,10 +2,6 @@
 main {
   grid-column: 2;
 }
-/* guide.css draws the tail on .guide, so a hidden bubble would leave it. */
-.guide:has(.bubble[hidden])::after {
-  display: none;
-}
 #usage {
   grid-column: 3;
   grid-row: 3;
