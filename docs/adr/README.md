@@ -15,6 +15,7 @@ Add one line here for each new ADR.
 - [0005](0005-system-tray.md) (accepted): the tray uses built-in OS facilities, no tray package.
 - [0006](0006-keyring.md) (accepted): the keyring uses our own D-Bus client, Linux only.
 - [0007](0007-provider-contract.md) (accepted): a provider has `check` and `poll`; built-in `fetch`.
+- [0008](0008-web-ui.md) (accepted): the web UI is plain TypeScript, no framework, served from memory with a CSP.
 
 ## When an ADR is required
 

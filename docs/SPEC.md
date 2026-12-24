@@ -152,8 +152,9 @@ Rules:
     project has paths, the client has projects or the config file is invalid. For a
     client, the daemon first deletes the tokens of its connections. If the keyring is
     not available, it gives 503 and deletes nothing.
-  - `POST /api/folder` (step 4) with `{"path"}` returns `{"path","exists","remote"}`. `path` is
-    the main repository root, found as in `POST /api/assign`. `remote` comes from the
+  - `POST /api/folder` (step 4) with `{"path"}` returns `{"path","exists","remote"}`. In the
+    request, `~` or a leading `~/` means the home folder. `path` in the response is the
+    main repository root, found as in `POST /api/assign`. `remote` comes from the
     git remote `origin`. It is `null` if there is none or git cannot read the folder,
     `{"host"}` for another host, and `{"host","organization","repo"}` for Azure DevOps.
     The response and the logs never hold the remote URL, because it can contain a
@@ -164,13 +165,15 @@ Rules:
     are ignored. The response is 204 on success, 400 for bad JSON or a bad field, 405
     for the wrong method and 413 for a body over 64 KB. The daemon resolves the path
     root after it responds.
-- `GET /` returns a built-in placeholder page that shows that Holk runs, and the
-  version. The dashboard (step 6) replaces it.
+- `GET /` redirects to `/clients.html` until the dashboard screen exists. Other `GET`
+  paths outside `/api` return a web file from a fixed set that the daemon reads at start,
+  or 404.
 
 ### Tooling
 
 - Package manager: pnpm. Node 24.15 or later. SQLite: built-in `node:sqlite` (ADR 0001).
 - Web server: built-in `node:http` in version 1.
+- Web UI: TypeScript without a framework, bundled with `rolldown` (ADR 0008).
 - Tests: Vitest. Lint and format: Biome. One config for each, at the repo root.
 
 ## 6. Data model
@@ -354,6 +357,8 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 - Accept requests with no `Origin` header. Hooks and `curl` send none. A browser also
   sends none for some cross-site `GET` requests, for example an image. So `GET` requests
   must not change state, and must not take a filesystem path.
+- Every response has a Content Security Policy that allows only the daemon's own files,
+  blocks inline scripts and styles, and blocks framing (ADR 0008).
 - Tokens never go in the config file, the database or the logs. The web server accepts a
   token but never returns one, also not in an error.
 - The installer shows the change to the Claude Code settings and asks before it
