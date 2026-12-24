@@ -258,7 +258,8 @@ let queue: Promise<unknown> = Promise.resolve();
 /**
  * Re-reads the file, applies `change`, checks and renames a temp file over it. Calls run one at a time.
  * `commit` runs between the check and the write. It resolves with its undo, which runs
- * if the write fails.
+ * if the write fails. It can take long, so the file is then read, changed and checked
+ * again: `change` runs twice.
  */
 export function updateConfig(
   filePath: string,
@@ -266,9 +267,12 @@ export function updateConfig(
   commit?: () => Promise<() => Promise<void>>,
 ): Promise<Config> {
   const run = queue.then(async () => {
-    const next = validateChange(filePath, change(loadConfig(filePath)));
+    const apply = () => validateChange(filePath, change(loadConfig(filePath)));
+    let next = apply();
     const undo = await commit?.();
     try {
+      // A hand edit made meanwhile stays, and an invalid file is not overwritten.
+      if (commit) next = apply();
       writeConfig(filePath, next);
     } catch (e) {
       await undo?.();
