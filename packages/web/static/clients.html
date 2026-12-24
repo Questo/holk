@@ -18,13 +18,24 @@
     </header>
     <section id="guide" class="guide" aria-label="Pellet, your guide">
       <div id="box" aria-hidden="true"></div>
-      <div class="bubble">
+      <div class="bubble" hidden>
         <p id="say" role="status"></p>
         <div id="answers" class="answers"></div>
       </div>
     </section>
     <div id="banner"></div>
-    <main id="work"></main>
+    <main id="work">
+      <!-- Loading. The first read replaces it. -->
+      <div class="title">
+        <h1>Clients &amp; projects</h1>
+        <button type="button" class="button strong" disabled>Add project</button>
+      </div>
+      <ul class="rows" aria-hidden="true">
+        <li><p>&nbsp;</p><p>&nbsp;</p></li>
+        <li><p>&nbsp;</p><p>&nbsp;</p></li>
+        <li><p>&nbsp;</p><p>&nbsp;</p></li>
+      </ul>
+    </main>
     <footer id="foot"></footer>
     <script type="module" src="clients.js"></script>
   </body>
