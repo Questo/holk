@@ -57,8 +57,11 @@ export function createTokenChecker(
     /** The keyring holds an unknown value for `id`. */
     lost: (id: string) => {
       forget(id);
-      log.error(`keyring restore failed: ${id}`);
+      log.error(
+        `keyring restore failed: ${id}, the keyring value may have changed`,
+      );
     },
+    forget,
     close: () => {
       closed = true;
       for (const id of running.keys()) forget(id);
@@ -67,10 +70,13 @@ export function createTokenChecker(
 }
 
 /** Never passes on a keyring error, because its text can hold a token. */
-const call = <T>(run: () => Promise<T>) =>
-  run().catch(() => {
+const call = async <T>(run: () => Promise<T>) => {
+  try {
+    return await run();
+  } catch {
     throw new KeyringUnavailableError();
-  });
+  }
+};
 
 /**
  * Writes all tokens or none, and returns the undo. A write that fails can still take
