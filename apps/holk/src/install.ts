@@ -3,7 +3,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { loadConfig } from "@holk/daemon";
 import type { Ctx } from "./cli.js";
 import {
+  type Hook,
   type HookChange,
+  type Plan,
   planHooks,
   readSettings,
   writeSettings,
@@ -39,17 +41,59 @@ async function waitFor(c: Ctx, port: number, wanted: Probe): Promise<boolean> {
   return false;
 }
 
-function plan(path: string, port: number, c: Ctx) {
+function plan(path: string, hook: Hook | undefined) {
   const current = readSettings(path);
   try {
-    const hooks = planHooks(current, {
-      command: c.nodePath,
-      args: [join(c.distDir, "hook.js"), String(port)],
-    });
+    const hooks = planHooks(current, hook);
     return { current, ...hooks };
   } catch (e) {
     throw new Error(`${path}: ${(e as Error).message}`);
   }
+}
+
+function showHooks(c: Ctx, { removed, added }: Plan) {
+  const lines = (sign: string, changes: HookChange[]) =>
+    changes
+      .map((h) => `${sign} ${h.event} ${JSON.stringify(h.hook)}\n`)
+      .join("");
+  c.out(
+    `Claude Code hooks in ${c.settingsPath}:\n${lines("-", removed)}${lines("+", added)}`,
+  );
+}
+
+/** Asks, then writes the settings. Throws without a yes, or if they changed. */
+async function confirmAndWrite(c: Ctx, settings: ReturnType<typeof plan>) {
+  const answer = await c.ask("Write these changes? [y/N] ");
+  if (answer !== "y" && answer !== "yes") {
+    const why =
+      answer === undefined ? "No terminal to ask on" : "Not confirmed";
+    throw new Error(`${why}, nothing written`);
+  }
+
+  // Also when there is nothing to write, so that the unit stays as it is.
+  if (readSettings(c.settingsPath) !== settings.current) {
+    throw new Error(`${c.settingsPath} changed, nothing written`);
+  }
+  if (settings.text !== undefined) {
+    writeSettings(c.settingsPath, settings.current, settings.text);
+  }
+}
+
+export async function uninstall(c: Ctx): Promise<number> {
+  const settings = plan(c.settingsPath, undefined);
+  const options = { env: c.env };
+  const unit = c.autostart.findUnit(options);
+  if (settings.text === undefined && !unit) {
+    c.out("Nothing to remove\n");
+    return 0;
+  }
+  if (settings.text !== undefined) showHooks(c, settings);
+  if (unit) c.out(`\nsystemd unit to remove, ${unit.path}:\n${unit.text}`);
+
+  await confirmAndWrite(c, settings);
+  if (unit) await c.autostart.removeUnit(options);
+  c.out("Removed. Config, data and tokens are kept\n");
+  return 0;
 }
 
 export async function install(c: Ctx, configPath: string): Promise<number> {
@@ -58,7 +102,10 @@ export async function install(c: Ctx, configPath: string): Promise<number> {
     throw new Error("CLAUDE_CONFIG_DIR is set. Unset it and run again");
   }
   const { port } = loadConfig(configPath);
-  const settings = plan(c.settingsPath, port, c);
+  const settings = plan(c.settingsPath, {
+    command: c.nodePath,
+    args: [join(c.distDir, "hook.js"), String(port)],
+  });
   const options = { env: c.env };
   const unit = c.autostart.planUnit(
     c.nodePath,
@@ -75,13 +122,7 @@ export async function install(c: Ctx, configPath: string): Promise<number> {
   if (settings.text === undefined) {
     c.out(`Claude Code hooks in ${c.settingsPath}: no change\n`);
   } else {
-    const lines = (sign: string, changes: HookChange[]) =>
-      changes
-        .map((h) => `${sign} ${h.event} ${JSON.stringify(h.hook)}\n`)
-        .join("");
-    c.out(
-      `Claude Code hooks in ${c.settingsPath}:\n${lines("-", settings.removed)}${lines("+", settings.added)}`,
-    );
+    showHooks(c, settings);
   }
   c.out(
     unit
@@ -89,20 +130,7 @@ export async function install(c: Ctx, configPath: string): Promise<number> {
       : "\nAutostart is not available on this platform. Start Holk with: holk start\n",
   );
 
-  const answer = await c.ask("Write these changes? [y/N] ");
-  if (answer !== "y" && answer !== "yes") {
-    const why =
-      answer === undefined ? "No terminal to ask on" : "Not confirmed";
-    throw new Error(`${why}, nothing written`);
-  }
-
-  // Also when there is nothing to write, so that no unit is installed.
-  if (readSettings(c.settingsPath) !== settings.current) {
-    throw new Error(`${c.settingsPath} changed, nothing written`);
-  }
-  if (settings.text !== undefined) {
-    writeSettings(c.settingsPath, settings.current, settings.text);
-  }
+  await confirmAndWrite(c, settings);
   if (!unit) return 0;
 
   await c.autostart.installUnit(unit, options);

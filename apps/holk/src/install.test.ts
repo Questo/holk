@@ -10,7 +10,7 @@ import {
 import { createServer, type RequestListener, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planUnit } from "@holk/os";
+import { findUnit, planUnit } from "@holk/os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Ctx, run } from "./cli.js";
 
@@ -51,6 +51,12 @@ const holk = async (stubborn = false) => {
 const unitFile = () => join(dir, ".config", "systemd", "user", "holk.service");
 
 const autostart: Ctx["autostart"] = {
+  findUnit: (o) => findUnit({ ...o, platform: "linux", home: dir }),
+  removeUnit: async () => {
+    const text = existsSync(settings) ? readFileSync(settings, "utf8") : "";
+    log.push(`removeUnit, Holk hook left: ${text.includes("hook.js")}`);
+    rmSync(unitFile());
+  },
   planUnit: (node, script, o) =>
     planUnit(node, script, { ...o, platform: "linux", home: dir }),
   installUnit: async (unit) => {
@@ -284,5 +290,136 @@ describe("install", () => {
     expect(read().hooks.Stop).toHaveLength(1);
     expect(out.join("")).toMatch(/Autostart is not available.*holk start/);
     expect(log.filter((l) => !l.startsWith("GET"))).toEqual([]);
+  });
+});
+
+describe("uninstall", () => {
+  const uninstall = (over?: Partial<Ctx>) => run(["uninstall"], ctx(over));
+  const other = { type: "command", command: "other" };
+  const writeUnit = () => {
+    mkdirSync(join(unitFile(), ".."), { recursive: true });
+    writeFileSync(unitFile(), "unit text\n");
+  };
+  const writeHooks = () => {
+    const hooks = { Stop: [{ hooks: [other] }, { hooks: [hook()] }] };
+    writeFileSync(settings, JSON.stringify({ model: "x", hooks }));
+  };
+  const installed = () => {
+    writeHooks();
+    writeUnit();
+  };
+
+  it("is in the usage text", async () => {
+    expect(await run([], ctx())).toBe(1);
+    expect(err.join("")).toContain("uninstall");
+  });
+
+  it("shows the removed hooks and the unit, then asks", async () => {
+    installed();
+    let shown = "";
+    await uninstall({
+      ask: async (q) => {
+        shown = out.join("") + q;
+        return "n";
+      },
+    });
+    expect(shown).toContain(`- Stop ${JSON.stringify(hook())}`);
+    expect(shown).toContain(`${unitFile()}:\nunit text\n`);
+    expect(shown).toContain("[y/N]");
+    expect(shown).not.toContain("other");
+  });
+
+  it.each(["", "n", undefined])("changes nothing on %j", async (answer) => {
+    installed();
+    const before = readFileSync(settings, "utf8");
+    expect(await uninstall({ ask: async () => answer })).toBe(1);
+    expect(err.join("")).toContain("nothing written");
+    expect(readFileSync(settings, "utf8")).toBe(before);
+    expect(log).toEqual([]);
+  });
+
+  it("removes the hooks, then the unit, and keeps the config", async () => {
+    installed();
+    expect(await uninstall()).toBe(0);
+    expect(read()).toEqual({
+      model: "x",
+      hooks: { Stop: [{ hooks: [other] }] },
+    });
+    expect(log).toEqual(["removeUnit, Holk hook left: false"]);
+    expect(existsSync(unitFile())).toBe(false);
+    expect(existsSync(join(dir, "config", "config.json"))).toBe(true);
+  });
+
+  it.each([undefined, '{"model": "x"}'])(
+    "has nothing to remove with settings %j and no unit",
+    async (text) => {
+      if (text) writeFileSync(settings, text);
+      const ask = vi.fn(async () => "y");
+      expect(await uninstall({ ask })).toBe(0);
+      expect(out.join("")).toMatch(/nothing to remove/i);
+      expect(ask).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+      expect(existsSync(settings)).toBe(text !== undefined);
+    },
+  );
+
+  it("removes a unit without hooks", async () => {
+    writeUnit();
+    expect(await uninstall()).toBe(0);
+    expect(existsSync(unitFile())).toBe(false);
+    expect(existsSync(settings)).toBe(false);
+  });
+
+  it("changes neither on invalid settings", async () => {
+    writeUnit();
+    writeFileSync(settings, "{ nope");
+    const ask = vi.fn(async () => "y");
+    expect(await uninstall({ ask })).toBe(1);
+    expect(err.join("")).toContain("settings.json: ");
+    expect(ask).not.toHaveBeenCalled();
+    expect(readFileSync(settings, "utf8")).toBe("{ nope");
+    expect(log).toEqual([]);
+  });
+
+  it.each([false, true])(
+    "changes neither if the settings change at the question (hooks set: %s)",
+    async (hooks) => {
+      writeUnit();
+      if (hooks) writeHooks();
+      const ask = async () => {
+        writeFileSync(settings, '{"model": "y"}');
+        return "y";
+      };
+      expect(await uninstall({ ask })).toBe(1);
+      expect(err.join("")).toMatch(/changed/);
+      expect(read()).toEqual({ model: "y" });
+      expect(log).toEqual([]);
+    },
+  );
+
+  it("prints the error if removing the unit fails", async () => {
+    installed();
+    const removeUnit = async () => {
+      throw new Error("removeUnit broke");
+    };
+    expect(await uninstall({ autostart: { ...autostart, removeUnit } })).toBe(
+      1,
+    );
+    expect(err.join("")).toContain("removeUnit broke");
+  });
+
+  it("works with an invalid config", async () => {
+    installed();
+    writeFileSync(join(dir, "config", "config.json"), "{ nope");
+    expect(await uninstall()).toBe(0);
+    expect(existsSync(unitFile())).toBe(false);
+  });
+
+  it("removes only the hooks without autostart", async () => {
+    writeHooks();
+    const findUnit = () => undefined;
+    expect(await uninstall({ autostart: { ...autostart, findUnit } })).toBe(0);
+    expect(read().hooks.Stop).toEqual([{ hooks: [other] }]);
+    expect(log).toEqual([]);
   });
 });

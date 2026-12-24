@@ -2,15 +2,17 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type DaemonOptions, loadConfig, startDaemon } from "@holk/daemon";
 import type {
+  findUnit,
   installUnit,
   openUrl,
   planUnit,
+  removeUnit,
   startNotifier,
   startTray,
   startUnit,
 } from "@holk/os";
 import type { CreateProvider } from "@holk/shared";
-import { install } from "./install.js";
+import { install, uninstall } from "./install.js";
 
 export type Ctx = {
   configDir: string;
@@ -45,12 +47,14 @@ export type Ctx = {
     planUnit: typeof planUnit;
     installUnit: typeof installUnit;
     startUnit: typeof startUnit;
+    findUnit: typeof findUnit;
+    removeUnit: typeof removeUnit;
   };
   /** How long `install` waits for a daemon to stop or to answer. */
   waitMs?: number;
 };
 
-const USAGE = "Usage: holk <start|stop|status|install>\n";
+const USAGE = "Usage: holk <start|stop|status|install|uninstall>\n";
 
 async function start(c: Ctx, configPath: string): Promise<number> {
   mkdirSync(c.dataDir, { recursive: true });
@@ -117,7 +121,8 @@ export async function run(argv: string[], c: Ctx): Promise<number> {
     cmd !== "start" &&
     cmd !== "stop" &&
     cmd !== "status" &&
-    cmd !== "install"
+    cmd !== "install" &&
+    cmd !== "uninstall"
   ) {
     c.err(USAGE);
     return 1;
@@ -126,6 +131,7 @@ export async function run(argv: string[], c: Ctx): Promise<number> {
   try {
     if (cmd === "start") return await start(c, configPath);
     if (cmd === "install") return await install(c, configPath);
+    if (cmd === "uninstall") return await uninstall(c);
     const port = loadConfig(configPath).port;
     const res = await call(c, port, "/api/status", "GET");
     if (!res) return 1;
