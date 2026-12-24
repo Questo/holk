@@ -18,8 +18,6 @@ this text, this text wins.
 
 ## Data
 
-"Gap n" points to the list of SPEC changes below the table.
-
 | Item                                                                                 | Source                                                                                                                 |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Session state (working, idle, waiting, ended, unknown)                               | [SPEC 5, Web API](../SPEC.md#web-api), `/api/sessions` `state`                                                         |
@@ -31,21 +29,9 @@ this text, this text wins.
 | Assign action                                                                        | Web API, `POST /api/assign`                                                                                            |
 | Client names and colors, project names and colors, project list                      | [SPEC 10](../SPEC.md#10-configuration), Web API, `GET /api/config`                                                     |
 | Mascot on or off                                                                     | SPEC 10, `mascot`, `GET /api/config`                                                                                   |
-| Pull request items: kind, title, author, excerpt, URL, time, repo                    | [SPEC 6](../SPEC.md#6-data-model), [ADR 0002](../adr/0002-event-types.md). No read endpoint: needs SPEC change (gap 2) |
-| Read and unread                                                                      | needs SPEC change (gap 3)                                                                                              |
-| Provider poll failed                                                                 | needs SPEC change (gap 4)                                                                                              |
-
-SPEC changes this design needs. Gap 1 is solved. The other three are on hold. Until then,
-the parts that depend on them are not built: no pull request items or "Mark read" (gaps 2
-and 3), and no poll failure message (gap 4).
-
-1. Solved: `GET /api/config` returns clients, projects (names, colors, ids) and `mascot`.
-2. An endpoint that returns provider events with `forMe` true, mapped to project by
-   `repo`: all unread ones, and read ones from the last 7 days.
-3. Stored read state for provider items, and a way to set it. The brief asks for it.
-   Without it, the list shows all items from the last 7 days and no unread count.
-4. A way to tell that polling a connection fails. Without it, an empty list can mean
-   "no news" or "broken token".
+| Pull request items: kind, title, author, URL, time, repo                             | Web API, `GET /api/news`                                                                                               |
+| Read and unread                                                                      | Web API, `GET /api/news` `read`, `POST /api/read`                                                                      |
+| Provider poll failed                                                                 | Web API, `GET /api/news` `failedRepos`                                                                                 |
 
 Not used: "last looked" and hushing the owl. Read state answers "what changed", and
 the `mascot` setting turns the owl off.
@@ -255,13 +241,13 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
 | New install, text         | "Your AI sessions and pull request news show up here after you add a project."                      |
 | New install, link         | "Add your first project"                                                                            |
 | Daemon unreachable        | "Cannot reach Holk. Showing data from {time}. Check that `holk start` runs."                        |
+| Poll failed               | "Could not read pull requests from {repos}."                                                        |
+| Mark read failed          | "Could not mark as read: {error}"                                                                   |
+| What they did             | "commented on", "replied to you on", "mentioned you in", "approved", "rejected"                     |
 | Section failed            | "Could not load {section}: {error}"                                                                 |
 | Assign failed             | "Could not assign: {error}"                                                                         |
 
 Singular forms apply when a count is 1. The text is the same with the owl on or off.
-
-Until pull request news ships, "Needs you, empty" reads "No session waits for you." and
-"New install, text" reads "Your AI sessions show up here after you add a project."
 
 A session that has waited under a minute names no time: "{project} is waiting for you."
 or, unassigned, "{directory} is waiting. Which project is it?"
@@ -294,7 +280,6 @@ Decided by the user:
 
 - The theme is the nesting box from `prototypes/pellet.html`.
 - The owl is large and has an action button.
-- No SPEC additions for gaps 2 to 4 for now.
 - History lives on a separate project page. It is out of scope here.
 - Familjen Grotesk may be shipped.
 
