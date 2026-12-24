@@ -157,6 +157,7 @@ beforeAll(async () => {
     store: { ...noRoots, setRoot: writes } as unknown as Store,
     getConfig: () => ({}) as Config,
     tokenStates: new Map(),
+    failedRepos: () => [],
     onHook: writes,
     onHookSent: writes,
     // Never called: /api/folder does not assign.

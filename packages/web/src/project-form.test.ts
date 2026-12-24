@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config, Folder, Session } from "./api.js";
-import { projectForm as form } from "./project-form.js";
+import { editForm, projectForm as form } from "./project-form.js";
 import type { State } from "./screen.js";
 
 const config: Config = {
@@ -293,6 +293,135 @@ describe("projectForm submit", () => {
     expect(out.indexOf('role="alert"')).toBeLessThan(
       out.indexOf('class="buttons"'),
     );
+  });
+});
+
+describe("editForm", () => {
+  const meter = {
+    id: "p9",
+    clientId: "c1",
+    name: "Meter",
+    color: "#123456",
+    ticketRegex: "MET-\\d+",
+    paths: [
+      { path: "/work/meter", connectionId: "k1", repo: "net/meter" },
+      { path: "/work/api", connectionId: "gone", repo: "net/api" },
+    ],
+  };
+  const editApp: State = {
+    ...app,
+    config: { ...config, projects: [...config.projects, meter] },
+  };
+  const WARNING =
+    "Past sessions in removed folders will no longer count for Meter.";
+
+  async function editing(): Promise<S> {
+    const step = await editForm.open("p9", editApp);
+    return step?.state as S;
+  }
+  const saved = async (s: S) => {
+    const fetch = stub(known);
+    const step = await editForm.submit(s);
+    expect(saves(fetch)).toHaveLength(1);
+    return { step, body: JSON.parse(`${saves(fetch)[0]?.[1]?.body}`) };
+  };
+
+  it("fills the form from the saved project", async () => {
+    const s = await editing();
+    const out = view(s);
+    for (const words of [
+      ">Edit Meter</h1>",
+      'aria-label="Edit Meter"',
+      'value="Meter"',
+      '<option value="c1" selected>Havneby',
+      'value="/work/meter"',
+      'value="/work/api"',
+      'value="net/meter"',
+      'value="#123456" checked',
+      "<span>Current color</span>",
+      'value="MET-\\d+"',
+      'name="pollMinutes" value="2"',
+      'class="button strong">Save</button>',
+    ])
+      expect(out).toContain(words);
+    expect(details(s)).toBe("<details open>");
+    expect(out).not.toContain('value="net/api"');
+    expect(out).not.toContain(WARNING);
+    expect(editForm.say(s)).toMatchObject({
+      words: "You're changing Meter. Changes here count for old sessions too.",
+      color: "#123456",
+    });
+    expect(view(edit(s, { color: "#B23A2B" }))).toContain("Current color");
+  });
+
+  it("checks a known color written in another case", async () => {
+    const step = await editForm.open("p9", {
+      ...editApp,
+      config: { ...config, projects: [{ ...meter, color: "#2a6da6" }] },
+    });
+    const out = view(step?.state);
+    expect(out).toContain('value="#2a6da6" checked');
+    expect(out).not.toContain("Current color");
+  });
+
+  it("saves the same project and keeps what was not changed", async () => {
+    const { step, body } = await saved(await editing());
+    expect(body).toEqual({
+      project: {
+        ...meter,
+        pollSeconds: 120,
+        paths: [meter.paths[0], { path: "/work/api" }],
+      },
+    });
+    expect(step.done).toEqual({
+      message: "Saved. Meter is up to date.",
+      rowKey: "project:p9",
+    });
+  });
+
+  it("sends a client only for a new client", async () => {
+    const s = edit(await editing(), {
+      clientId: "new",
+      "client.name": "Ny",
+      "paths.0.connectionId": "",
+    });
+    const { body } = await saved(s);
+    expect(body.client.name).toBe("Ny");
+    expect(body.project.clientId).toBe(body.client.id);
+  });
+
+  it("warns about a removed or changed folder", async () => {
+    const s = await editing();
+    expect(view(editForm.act(s, "remove:1").state)).toContain(WARNING);
+    const typed = edit(s, { "paths.0.path": "/work/other" });
+    expect(editForm.live(typed)["project-removed"]?.text).toBe(WARNING);
+    const slash = edit(s, { "paths.0.path": "/work/meter/" });
+    expect(editForm.live(slash)["project-removed"]?.text).toBe("");
+  });
+
+  it("saves with no folders", async () => {
+    let s = await editing();
+    s = editForm.act(s, "remove:1").state;
+    s = editForm.act(s, "remove:0").state;
+    const { body } = await saved(s);
+    expect(body.project.paths).toEqual([]);
+  });
+
+  it.each([400, 409, 503, 0])("keeps the input after %i", async (status) => {
+    const s = edit(await editing(), { name: "Meters" });
+    stub(known, () => {
+      if (!status) throw new TypeError("No daemon");
+      return Response.json({ error: "No daemon" }, { status });
+    });
+    const step = await editForm.submit(s);
+    expect(step.done).toBeUndefined();
+    const out = view(step.state);
+    expect(out).toContain('value="Meters"');
+    expect(out).toContain("Could not save: No daemon");
+  });
+
+  it("shows the list for an unknown id", async () => {
+    expect(await editForm.open("nope", editApp)).toBeNull();
   });
 });
 

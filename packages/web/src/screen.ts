@@ -5,6 +5,7 @@
 //   #add                              read a folder
 //   #project=<encoded path>           a new project from that folder
 //   #client=<id>[:<connectionId>]     edit a client, with focus in that token field
+//   #edit=<id>                        edit a saved project
 //
 // Markup:
 //   data-row="<rowKey>"   a row. Row keys: client:<id>, project:<id>, folder:<path>
