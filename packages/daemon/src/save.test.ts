@@ -6,9 +6,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { DuplicateRuleError } from "./assign.js";
 import { BadFieldError, saveConfig } from "./save.js";
 
 const dir = mkdtempSync(join(tmpdir(), "holk-save-"));
@@ -61,6 +62,19 @@ describe("saveConfig", () => {
     expect(setRoot).not.toHaveBeenCalled();
     await saveConfig(file, store, { project: { ...project, paths } });
     expect(setRoot).toHaveBeenCalledWith(repo, realpathSync(repo));
+  });
+
+  it.each([
+    ["~ saved, absolute posted", true],
+    ["absolute saved, ~ posted", false],
+  ])("sees one path twice: %s", async (_name, tildeSaved) => {
+    const forms = ["~/x", join(homedir(), "x")];
+    const [first, second] = tildeSaved ? forms : forms.reverse();
+    const { file, store } = setup([{ path: first }]);
+    const other = { ...project, id: "p2", paths: [{ path: second }] };
+    await expect(saveConfig(file, store, { project: other })).rejects.toThrow(
+      DuplicateRuleError,
+    );
   });
 
   it("words a rejected field as a problem with the posted entry", async () => {

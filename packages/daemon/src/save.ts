@@ -127,16 +127,21 @@ function checkConnectionIds(config: Config, project: Project): void {
   }
 }
 
+/** A leading `~` becomes the home directory. */
+const expand = (path: string) =>
+  normalize(path.replace(/^~(?=\/|$)/, () => homedir()));
+
 function checkDuplicatePaths(config: Config): void {
   const seen = new Set<string>();
   for (const p of config.projects) {
     for (const r of items(p.paths)) {
       const path = field(r, "path");
       if (typeof path !== "string") continue;
-      if (seen.has(key(path))) {
+      const same = key(expand(path));
+      if (seen.has(same)) {
         throw new DuplicateRuleError(`Path is in the config twice: ${path}`);
       }
-      seen.add(key(path));
+      seen.add(same);
     }
   }
 }
@@ -158,10 +163,10 @@ async function lookUp(
   for (const r of items(field(project, "paths"))) {
     const raw = field(r, "path");
     if (typeof raw !== "string" || saved.has(raw)) continue;
-    const full = raw.replace(/^~(?=\/|$)/, () => homedir());
+    const full = expand(raw);
     // A relative path is an error only if it is not a saved one.
     if (isAbsolute(full)) {
-      roots.set(raw, await resolveRoot(normalize(full), store));
+      roots.set(raw, await resolveRoot(full, store));
     }
   }
   return roots;
