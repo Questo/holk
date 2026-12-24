@@ -212,14 +212,26 @@ describe("loadConfig", () => {
     expect(() => loadConfig(file)).toThrow(/connections\[\d\]\.id .*: k/);
   });
 
-  it.each(["", "r", "p/", "/r", "/", "p/r/x"])(
-    "rejects the repo %j",
-    (repo) => {
-      const file = write(withRepo(repo));
-      expect(() => loadConfig(file)).toThrow(ConfigInvalidError);
-      expect(() => loadConfig(file)).toThrow("projects[0].paths[0].repo");
-    },
-  );
+  it.each([
+    "",
+    "r",
+    "p/",
+    "/r",
+    "/",
+    "p/r/x",
+    "./r",
+    "p/.",
+    "../r",
+    "p/..",
+    "../..",
+    " /r",
+    "p/ ",
+    "p/ .. ",
+  ])("rejects the repo %j", (repo) => {
+    const file = write(withRepo(repo));
+    expect(() => loadConfig(file)).toThrow(ConfigInvalidError);
+    expect(() => loadConfig(file)).toThrow("projects[0].paths[0].repo");
+  });
 
   it("loads an unknown connectionId and a path listed twice", () => {
     const rule = { path: "/a", connectionId: "nope" };

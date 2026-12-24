@@ -26,8 +26,8 @@ export interface Price {
 }
 export interface Connection {
   id: string;
-  provider?: string;
-  organization?: string;
+  provider: "azure-devops";
+  organization: string;
 }
 export interface Client {
   id: string;
@@ -239,7 +239,13 @@ function validate(raw: unknown, filePath: string): Config {
       str(f, n, "path", q, true);
       str(f, n, "connectionId", q);
       str(f, n, "repo", q);
-      if (n.repo !== undefined && !/^[^/]+\/[^/]+$/.test(n.repo as string))
+      // A blank, "." or ".." part can rewrite the path of a URL that carries the token.
+      const parts = (n.repo as string | undefined)?.split("/");
+      if (
+        parts &&
+        (parts.length !== 2 ||
+          parts.some((s) => ["", ".", ".."].includes(s.trim())))
+      )
         fail(f, `${q}.repo`, "must be <project>/<repository>");
     });
   });
