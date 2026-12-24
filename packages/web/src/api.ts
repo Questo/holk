@@ -80,6 +80,33 @@ export type SaveBody = {
   project?: Project;
 };
 
+export type Totals = {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheRead: number;
+  cost: number | null;
+  unpricedModels: string[];
+  activeMs: number;
+};
+
+export type GroupBy = "client" | "project" | "ticket";
+
+/** Keys below the group level are absent. A null key is "Unassigned" or "no ticket". */
+export type UsageRow = Totals & {
+  clientId: string | null;
+  projectId?: string | null;
+  ticket?: string | null;
+};
+
+export type AssignReply = {
+  path: string;
+  projectId: string;
+  connectionId: string | null;
+  repo: string | null;
+  remote: Remote | null;
+};
+
 export class ApiError extends Error {
   /** 0 when the daemon did not answer. */
   constructor(
@@ -124,6 +151,17 @@ export async function getSessions(from: number): Promise<Session[]> {
   const body = await send(`/api/sessions?from=${from}`);
   return (body as { sessions: Session[] }).sessions;
 }
+
+export async function getUsage(
+  from: number,
+  groupBy: GroupBy,
+): Promise<UsageRow[]> {
+  const body = await send(`/api/usage?from=${from}&groupBy=${groupBy}`);
+  return (body as { rows: UsageRow[] }).rows;
+}
+
+export const assignPath = (path: string, projectId: string) =>
+  post("/api/assign", { path, projectId }) as Promise<AssignReply>;
 
 export const readFolder = (path: string) =>
   post("/api/folder", { path }) as Promise<Folder>;
