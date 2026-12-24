@@ -198,6 +198,10 @@ export async function deleteProject(projectId: string): Promise<void> {
   await post("/api/delete", { projectId });
 }
 
+export async function deleteClient(clientId: string): Promise<void> {
+  await post("/api/delete", { clientId });
+}
+
 export async function saveConfig(body: SaveBody): Promise<void> {
   await post("/api/config", body);
 }
