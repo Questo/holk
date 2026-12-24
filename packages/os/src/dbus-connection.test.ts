@@ -1,0 +1,225 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { connectDbus } from "./dbus-connection.js";
+import {
+  DbusError,
+  type DbusMessage,
+  decodeMessage,
+  encodeMessage,
+} from "./dbus-message.js";
+
+type Bus = {
+  env: { DBUS_SESSION_BUS_ADDRESS: string };
+  lines: string[];
+  received: DbusMessage[];
+  send(message: Partial<DbusMessage>): void;
+  socket(): Socket;
+};
+
+let server: Server | undefined;
+let dir = "";
+const sockets: Socket[] = [];
+
+afterEach(() => {
+  for (const socket of sockets.splice(0)) socket.destroy();
+  server?.close();
+  server = undefined;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+// A bus that accepts the client, answers Hello and records the rest.
+async function fakeBus(
+  auth = "OK 1234",
+  onMessage: (bus: Bus, m: DbusMessage) => void = () => {},
+): Promise<Bus> {
+  dir = mkdtempSync(join(tmpdir(), "holk-dbus-"));
+  const path = join(dir, "bus");
+  let serial = 100;
+  const bus: Bus = {
+    env: { DBUS_SESSION_BUS_ADDRESS: `unix:path=${path},guid=abcd` },
+    lines: [],
+    received: [],
+    send: (message) => {
+      bus.socket().write(
+        encodeMessage({
+          type: 4,
+          flags: 0,
+          serial: serial++,
+          body: [],
+          ...message,
+        }),
+      );
+    },
+    socket: () => sockets[0] as Socket,
+  };
+  server = createServer((socket) => {
+    sockets.push(socket);
+    let data = Buffer.alloc(0);
+    let begun = false;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      data = Buffer.concat([data, chunk]);
+      while (!begun) {
+        const end = data.indexOf("\r\n");
+        if (end < 0) return;
+        const line = data.toString("latin1", 0, end);
+        data = data.subarray(end + 2);
+        bus.lines.push(line);
+        if (line === "BEGIN") begun = true;
+        else socket.write(`${auth}\r\n`);
+      }
+      for (;;) {
+        const decoded = decodeMessage(data);
+        if (decoded === "need more") return;
+        data = data.subarray(decoded.size);
+        const { message } = decoded;
+        bus.received.push(message);
+        if (message.member === "Hello") {
+          bus.send({
+            type: 2,
+            replySerial: message.serial,
+            signature: "s",
+            body: [":1.7"],
+          });
+        } else onMessage(bus, message);
+      }
+    });
+  });
+  await new Promise<void>((done) => server?.listen(path, done));
+  return bus;
+}
+
+describe("connectDbus", () => {
+  // First, so that no socket of an earlier test is still closing.
+  it("leaves no handle that keeps the process alive after close", async () => {
+    const bus = await fakeBus();
+    const handles = () =>
+      process.getActiveResourcesInfo().filter((type) => type === "PipeWrap")
+        .length;
+    const before = handles();
+    const connection = await connectDbus({ env: bus.env });
+    connection.close();
+    await vi.waitFor(() => expect(handles()).toBe(before));
+  });
+
+  it("authenticates with EXTERNAL, calls Hello and gets a unique name", async () => {
+    const bus = await fakeBus();
+    const connection = await connectDbus({ env: bus.env });
+    expect(connection.name).toBe(":1.7");
+    const uid = Buffer.from(String(process.getuid?.())).toString("hex");
+    expect(bus.lines).toEqual([`\0AUTH EXTERNAL ${uid}`, "BEGIN"]);
+    expect(bus.received[0]).toMatchObject({
+      destination: "org.freedesktop.DBus",
+      path: "/org/freedesktop/DBus",
+      interface: "org.freedesktop.DBus",
+      member: "Hello",
+    });
+  });
+
+  it("resolves a call with the reply body and rejects with the error name", async () => {
+    const bus = await fakeBus("OK 1234", (b, m) => {
+      b.send(
+        m.member === "Good"
+          ? { type: 2, replySerial: m.serial, signature: "u", body: [42] }
+          : { type: 3, replySerial: m.serial, errorName: "org.example.Nope" },
+      );
+    });
+    const connection = await connectDbus({ env: bus.env });
+    const target = { destination: "org.example", path: "/a" };
+    await expect(
+      connection.call({ ...target, member: "Good" }),
+    ).resolves.toEqual([42]);
+    await expect(connection.call({ ...target, member: "Bad" })).rejects.toThrow(
+      "org.example.Nope",
+    );
+  });
+
+  it("answers an incoming call with the handler result, else UnknownMethod", async () => {
+    const bus = await fakeBus();
+    await connectDbus({
+      env: bus.env,
+      onCall: (m) =>
+        m.member === "Ping" ? { signature: "s", body: ["pong"] } : undefined,
+    });
+    const call = { type: 1, sender: ":1.9", path: "/a" };
+    bus.send({ ...call, serial: 5, member: "Ping", flags: 1 });
+    bus.send({ ...call, serial: 6, member: "Ping" });
+    bus.send({ ...call, serial: 7, member: "Other" });
+    await vi.waitFor(() => expect(bus.received).toHaveLength(3));
+    // serial 5 asked for no reply
+    expect(bus.received.slice(1)).toMatchObject([
+      { type: 2, replySerial: 6, destination: ":1.9", body: ["pong"] },
+      {
+        type: 3,
+        replySerial: 7,
+        destination: ":1.9",
+        errorName: "org.freedesktop.DBus.Error.UnknownMethod",
+      },
+    ]);
+  });
+
+  it("passes a signal to the listener", async () => {
+    const bus = await fakeBus();
+    const onSignal = vi.fn();
+    await connectDbus({ env: bus.env, onSignal });
+    bus.send({ path: "/a", interface: "org.example", member: "Changed" });
+    await vi.waitFor(() =>
+      expect(onSignal).toHaveBeenCalledWith(
+        expect.objectContaining({ member: "Changed" }),
+      ),
+    );
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["tcp", "tcp:host=127.0.0.1,port=1"],
+    ["abstract", "unix:abstract=/tmp/x"],
+    ["badly escaped", "unix:path=%zz"],
+    ["without a socket", "unix:path=/nonexistent/holk-bus"],
+  ])("rejects when the address is %s", async (_, address) => {
+    await expect(
+      connectDbus({ env: { DBUS_SESSION_BUS_ADDRESS: address } }),
+    ).rejects.toThrow(DbusError);
+  });
+
+  it("rejects when authentication is refused", async () => {
+    const bus = await fakeBus("REJECTED EXTERNAL");
+    await expect(connectDbus({ env: bus.env })).rejects.toThrow(
+      "authentication refused",
+    );
+  });
+
+  it.each([
+    ["a broken message", (bus: Bus) => bus.socket().write("garbage garbage!")],
+    ["a closed connection", (bus: Bus) => bus.socket().end()],
+  ])("reports %s once and rejects open calls", async (_, breakIt) => {
+    const bus = await fakeBus("OK 1234", (b) => breakIt(b));
+    const onClose = vi.fn();
+    const connection = await connectDbus({ env: bus.env, onClose });
+    await expect(connection.call({ member: "Wait" })).rejects.toThrow(
+      DbusError,
+    );
+    await expect(connection.call({ member: "Late" })).rejects.toThrow(
+      DbusError,
+    );
+    connection.close();
+    await vi.waitFor(() => expect(bus.socket().destroyed).toBe(true));
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.any(DbusError));
+  });
+
+  it("rejects open calls on close without reporting an error", async () => {
+    const bus = await fakeBus();
+    const onClose = vi.fn();
+    const connection = await connectDbus({ env: bus.env, onClose });
+    const open = expect(connection.call({ member: "Wait" })).rejects.toThrow(
+      "connection closed",
+    );
+    connection.close();
+    await open;
+    await vi.waitFor(() => expect(bus.socket().destroyed).toBe(true));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
