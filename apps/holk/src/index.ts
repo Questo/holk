@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   configDir,
   dataDir,
@@ -25,6 +26,8 @@ process.exitCode = await run(process.argv.slice(2), {
   configDir: configDir(),
   dataDir: dataDir(),
   version,
+  // Next to the bundle in dist, in the workspace and in the installed package.
+  webDir: fileURLToPath(new URL("web", import.meta.url)),
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
   signal: ac.signal,
