@@ -13,6 +13,8 @@ Add one line here for each new ADR.
 - [0003](0003-node-type-definitions.md): Node type definitions come from `@types/node` in the root.
 - [0004](0004-bundle-holk-package.md): `rolldown` bundles the workspace into the `holk` package.
 - [0005](0005-system-tray.md) (accepted): the tray uses built-in OS facilities, no tray package.
+- [0006](0006-keyring.md) (accepted): the keyring uses our own D-Bus client, Linux only.
+- [0007](0007-provider-contract.md) (accepted): a provider has `check` and `poll`; built-in `fetch`.
 
 ## When an ADR is required
 

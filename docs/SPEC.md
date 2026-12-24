@@ -30,6 +30,7 @@ sessions at the same time and jumps between them.
 - Pipeline and build results.
 - Data pruning.
 - Tested support for macOS and Windows. The code is written for them, tested on Linux.
+  The keyring, and so providers, work on Linux only in version 1 (ADR 0006).
 
 ## 4. Concepts
 
@@ -144,7 +145,8 @@ Rules:
     after it responds. The response is 204. It gives 400 for a bad field, a
     `connectionId` that the project's client does not have, or a saved connection that
     is left out; 409 if a path is in the config twice or the config file is invalid; 503
-    if the keyring is not available. After a 503, nothing is saved.
+    if the keyring is not available (also if it is locked, or the platform is not Linux).
+    After a 503, nothing is saved.
   - `POST /api/delete` (step 4) with `{"projectId"}` or `{"clientId"}` deletes an empty project
     or client. The response is 204. It gives 400 for an unknown id and 409 if the
     project has paths, the client has projects or the config file is invalid. For a
@@ -185,7 +187,7 @@ Event kinds:
 
 Events live in one table, `events`. Two helper tables, `log_files` and `path_roots`,
 hold no events (see Storage). Each `events` row stores: `time` (UTC, milliseconds),
-`kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider),
+`kind`, `item_id` (session ID or provider item ID), `path` (sessions) or `repo` (provider, as `<organization>/<project>/<repository>`),
 `branch`, a JSON `payload` (token counts, URL, author, text excerpt), and a
 `dedup_key`. The key is unique and may be `NULL`, never an empty string. The store
 ignores an insert whose key already exists.
@@ -281,12 +283,13 @@ gets its old events back.
 
 A provider interface:
 
-- list pull requests
-- list comments
-- list review requests
+- check a token
+- poll one repository and return its events (pull requests, comments, review requests,
+  votes)
 
 Only the Azure DevOps provider is built. Polling every 2 minutes by default, set per
-project, with back-off on errors and rate limits.
+project, with back-off on errors and rate limits. There is one poll per connection and
+`repo`, at the shortest `pollSeconds` of the projects that share it.
 
 ## 9. Notifications
 
@@ -312,7 +315,7 @@ project, with back-off on errors and rate limits.
 - The daemon reads the file again, makes the change, writes a temp file in the same
   folder, checks it with the start-up checks, then renames it over the file. If the file
   on disk is invalid, the daemon does not write and returns 409.
-- Tokens are in the OS keyring only.
+- Tokens are in the OS keyring only. An Azure DevOps token needs the scope Code (read).
 - Add-client and add-project flows: pick a path, read the git remote, pre-fill provider
   and repo, user confirms or edits.
 - Colors: client color, project inherits unless overridden. Used for tags.
@@ -420,8 +423,8 @@ Not verified:
 - Tray support on other desktops. GNOME needs the AppIndicator extension.
 - The log format on other machines or other Claude Code versions. Treat it as an
   unstable, unofficial format. The reader must skip entries it cannot parse.
-- Bundling the workspace into one npm package. The native keyring module
-  may not bundle cleanly.
+- Bundling the workspace into one npm package.
+- A locked keyring, KWallet and KeePassXC.
 - The tray on Windows and macOS.
 - Package name `holk` is free on npm. No trademark or domain check was done.
 
