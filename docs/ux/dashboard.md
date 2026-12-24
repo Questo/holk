@@ -260,6 +260,12 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
 
 Singular forms apply when a count is 1. The text is the same with the owl on or off.
 
+Until pull request news ships, "Needs you, empty" reads "No session waits for you." and
+"New install, text" reads "Your AI sessions show up here after you add a project."
+
+A session that has waited under a minute names no time: "{project} is waiting for you."
+or, unassigned, "{directory} is waiting. Which project is it?"
+
 ## Accessibility
 
 - Text contrast 4.5:1 or more, marks and borders 3:1 or more, in both modes. A mark may
