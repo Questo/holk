@@ -37,11 +37,11 @@ Facts (checked 2026-12-24):
   [silently falls back](https://github.com/Brooooooklyn/keyring-node) to a kernel keyring
   that is lost at reboot, unless the code pins `secret-service`.
 
-| Option                                | Installs                                             | Cost                                                                                                                                      |
-| ------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Option                                | Installs                                              | Cost                                                                                                                                         |
+| ------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | A. `@napi-rs/keyring`, all platforms  | 52 kB plus one native binary per user (0.6 to 2.9 MB) | About 30 lines (estimate). First runtime dependency: native code in the process that holds tokens. Not run here. macOS and Windows untested. |
-| B. OS command-line tools              | Nothing, but `secret-tool` may be missing            | One child process per call and three sets of output and exit codes to parse. Windows needs embedded C#.                                    |
-| C. Own D-Bus on Linux, none elsewhere | Nothing                                              | About 120 lines on the existing client (estimate). No providers on macOS and Windows.                                                     |
+| B. OS command-line tools              | Nothing, but `secret-tool` may be missing             | One child process per call and three sets of output and exit codes to parse. Windows needs embedded C#.                                      |
+| C. Own D-Bus on Linux, none elsewhere | Nothing                                               | About 120 lines on the existing client (estimate). No providers on macOS and Windows.                                                        |
 
 ## Decision
 
@@ -59,10 +59,10 @@ connection `id`. `apps/holk` passes them to the daemon, as it does for the tray.
   no answer within 5 seconds. Its message never holds the token.
 - Holk never opens an unlock prompt. The daemon may run with no user at the screen.
 
-| Result        | `tokenState`                        | `POST /api/config` with a token, `POST /api/delete` of a client |
-| ------------- | ----------------------------------- | --------------------------------------------------------------- |
-| No item       | `missing`                           | Continues                                                       |
-| Not available | `unchecked`; the next poll tries again | 503                                                          |
+| Result        | `tokenState`                           | `POST /api/config` with a token, `POST /api/delete` of a client |
+| ------------- | -------------------------------------- | --------------------------------------------------------------- |
+| No item       | `missing`                              | Continues                                                       |
+| Not available | `unchecked`; the next poll tries again | 503                                                             |
 
 - Before a write or delete, the daemon reads the old tokens of all affected connections. If
   a later step fails, it puts them back. This keeps "nothing is saved" true for a request

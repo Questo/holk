@@ -33,22 +33,26 @@ Facts (checked 2026-12-24). "Docs" is Microsoft Learn, REST 7.1. No test used a 
   sends 429. `Retry-After` can also come with a 200.
 - Node 24 has `fetch`. It uses proxy variables only with `--use-env-proxy` (`node --help`).
 
-| Interface                            | Cost                                                                                                                             |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| A. Three list methods, as in SPEC 8  | Raw types for PRs, comments and reviews in `shared`. The daemon must know the user, votes and mentions. Fetches the PR list twice. |
-| B. One `poll` that returns events    | The provider does all mapping. A second provider would repeat the kind rules.                                                    |
+| Interface                           | Cost                                                                                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A. Three list methods, as in SPEC 8 | Raw types for PRs, comments and reviews in `shared`. The daemon must know the user, votes and mentions. Fetches the PR list twice. |
+| B. One `poll` that returns events   | The provider does all mapping. A second provider would repeat the kind rules.                                                      |
 
-| HTTP client                       | Cost                                                                             |
-| --------------------------------- | -------------------------------------------------------------------------------- |
-| A. Built-in `fetch`               | We write auth, paging and response checks for three GET endpoints.               |
-| B. `azure-devops-node-api` 17.0.2 | New dependency, MIT, 5.0 MB unpacked, two direct dependencies, for three GETs.   |
+| HTTP client                       | Cost                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| A. Built-in `fetch`               | We write auth, paging and response checks for three GET endpoints.             |
+| B. `azure-devops-node-api` 17.0.2 | New dependency, MIT, 5.0 MB unpacked, two direct dependencies, for three GETs. |
 
 ## Decision
 
 Use interface B and HTTP client A. `shared` gets these types and no runtime code:
 
 ```ts
-export type ProviderFailure = { ok: false; reason: "refused" | "failed"; message: string };
+export type ProviderFailure = {
+  ok: false;
+  reason: "refused" | "failed";
+  message: string;
+};
 export type Provider = {
   check(signal: AbortSignal): Promise<{ ok: true } | ProviderFailure>;
   poll(
@@ -85,16 +89,16 @@ Both methods resolve with a failure and do not reject. `message` never holds the
   All other errors are `failed`. It does not follow redirects. A request times out after 60 s.
 - After a `Retry-After`, the instance waits that long before its next request.
 
-| Kind                  | Source                                                 | Marker                | `forMe`              |
-| --------------------- | ------------------------------------------------------ | --------------------- | -------------------- |
-| `pr.updated` opened   | `creationDate`                                         | `opened`              | no                   |
-| `pr.updated` updated  | `RefUpdate` thread                                     | thread ID             | no                   |
-| `pr.review_requested` | active PR, reviewer with vote 0                        | reviewer ID           | the reviewer is me   |
-| `pr.mention`          | comment that mentions me                               | thread and comment ID | yes                  |
-| `pr.reply`            | comment after one of mine in the same thread           | thread and comment ID | yes                  |
-| `pr.comment`          | all other comments                                     | thread and comment ID | the PR is mine       |
-| `pr.vote`             | reviewer with a vote other than 0                      | reviewer ID and vote  | the PR is mine       |
-| `pr.closed`           | `closedDate`                                           | outcome and time      | no                   |
+| Kind                  | Source                                       | Marker                | `forMe`            |
+| --------------------- | -------------------------------------------- | --------------------- | ------------------ |
+| `pr.updated` opened   | `creationDate`                               | `opened`              | no                 |
+| `pr.updated` updated  | `RefUpdate` thread                           | thread ID             | no                 |
+| `pr.review_requested` | active PR, reviewer with vote 0              | reviewer ID           | the reviewer is me |
+| `pr.mention`          | comment that mentions me                     | thread and comment ID | yes                |
+| `pr.reply`            | comment after one of mine in the same thread | thread and comment ID | yes                |
+| `pr.comment`          | all other comments                           | thread and comment ID | the PR is mine     |
+| `pr.vote`             | reviewer with a vote other than 0            | reviewer ID and vote  | the PR is mine     |
+| `pr.closed`           | `closedDate`                                 | outcome and time      | no                 |
 
 - My own actions are never `forMe`. Only `text` comments that are not deleted count.
 - Reviews and votes have no time in the API. They get the poll time, or `closedDate` if the
