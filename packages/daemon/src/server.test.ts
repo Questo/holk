@@ -20,7 +20,12 @@ const noUsage = {
 const noHook = {
   onHook: () => {},
   onHookSent: () => {},
-  onAssign: async () => "",
+  onAssign: async (path: string) => ({
+    path,
+    connectionId: null,
+    repo: null,
+    remote: null,
+  }),
   onSave: async () => {},
   onDelete: async () => {},
   ...noUsage,
@@ -1203,7 +1208,9 @@ describe("POST /api/assign", () => {
     ["//", "/"],
   ])("normalizes the path %s", async (path, normalized) => {
     const port = await freePort();
-    const onAssign = vi.fn(async (p: string, _projectId: string) => p);
+    const onAssign = vi.fn(async (p: string, _projectId: string) =>
+      noHook.onAssign(p),
+    );
     open.push(
       await startServer({
         port,
@@ -1218,7 +1225,10 @@ describe("POST /api/assign", () => {
       method: "POST",
       body: JSON.stringify({ path, projectId: "p1" }),
     });
-    expect(await res.json()).toEqual({ path: normalized, projectId: "p1" });
+    expect(await res.json()).toMatchObject({
+      path: normalized,
+      projectId: "p1",
+    });
     expect(onAssign).toHaveBeenCalledWith(normalized, "p1");
   });
 });

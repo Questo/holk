@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -30,8 +31,10 @@ async function freePort() {
   return p;
 }
 
+const unset = { connectionId: null, repo: null, remote: null };
+
 /** A started daemon with a real store that holds one old session per path. */
-async function start(paths: string[]) {
+async function start(paths: string[], extra: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), "holk-assign-"));
   const configPath = join(dir, "config.json");
   const port = await freePort();
@@ -44,6 +47,7 @@ async function start(paths: string[]) {
         { id: "p1", clientId: "c1", name: "P1" },
         { id: "p2", clientId: "c1", name: "P2" },
       ],
+      ...extra,
     }),
   );
   const dbPath = join(dir, "holk.db");
@@ -164,7 +168,11 @@ it.skipIf(!hasGit)(
     const d = await start([sub]);
     const res = await d.assign(`${sub}/`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ path: repo, projectId: "p1" });
+    expect(await res.json()).toEqual({
+      path: repo,
+      projectId: "p1",
+      ...unset,
+    });
     expect(
       JSON.parse(readFileSync(d.configPath, "utf8")).projects[0].paths,
     ).toEqual([{ path: repo }]);
@@ -178,7 +186,11 @@ it.each(["/w//a", "/w/b/../a", "/w/./a", "/w//a/"])(
     const fresh = await start(["/w/a"]);
     const res = await fresh.assign(path);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ path: "/w/a", projectId: "p1" });
+    expect(await res.json()).toEqual({
+      path: "/w/a",
+      projectId: "p1",
+      ...unset,
+    });
     expect(await fresh.projects()).toEqual(["p1"]);
     await running.pop()?.close();
 
@@ -190,3 +202,108 @@ it.each(["/w//a", "/w/b/../a", "/w/./a", "/w//a/"])(
     expect(await taken.projects()).toEqual(["p1"]);
   },
 );
+
+const connection = (id: string, organization: string) => ({
+  id,
+  provider: "azure-devops",
+  organization,
+});
+const connected = {
+  clients: [
+    { id: "c2", name: "C2", connections: [connection("x", "theirs")] },
+    {
+      id: "c1",
+      name: "C1",
+      connections: [connection("n1", "Acme"), connection("n2", "acme")],
+    },
+  ],
+  projects: [
+    { id: "p1", clientId: "c1", name: "P1", paths: [{ path: "/w/old" }] },
+  ],
+};
+
+function gitRepo(origin?: string) {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "holk-assign-repo-")));
+  execFileSync("git", ["init", "-q", repo]);
+  if (origin)
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", origin]);
+  return repo;
+}
+
+it.skipIf(!hasGit).each([
+  [
+    "a matching organization in another case, with a password in the URL",
+    "https://u:s3cret@dev.azure.com/ACME/My%20P/_git/R",
+    { connectionId: "n1", repo: "My P/R" },
+    { host: "dev.azure.com", organization: "ACME", repo: "My P/R" },
+  ],
+  [
+    "a visualstudio.com remote",
+    "https://acme.visualstudio.com/P/_git/R",
+    { connectionId: "n1", repo: "P/R" },
+    { host: "acme.visualstudio.com", organization: "acme", repo: "P/R" },
+  ],
+  [
+    "another client's organization",
+    "git@ssh.dev.azure.com:v3/theirs/P/R",
+    {},
+    { host: "ssh.dev.azure.com", organization: "theirs", repo: "P/R" },
+  ],
+  ["another host", "git@github.com:acme/r.git", {}, { host: "github.com" }],
+  ["no remote", undefined, {}, null],
+])("answers and stores for %s", async (_, origin, stored, remote) => {
+  const repo = gitRepo(origin);
+  const d = await start([repo], connected);
+  const res = await d.assign(repo);
+  expect(res.status).toBe(200);
+  const text = await res.text();
+  expect(JSON.parse(text)).toEqual({
+    path: repo,
+    projectId: "p1",
+    connectionId: null,
+    repo: null,
+    ...stored,
+    remote,
+  });
+  const file = readFileSync(d.configPath, "utf8");
+  expect(JSON.parse(file).projects[0].paths).toStrictEqual([
+    { path: "/w/old" },
+    { path: repo, ...stored },
+  ]);
+  expect(text + file + d.errors().join()).not.toContain("s3cret");
+  expect(await d.projects()).toEqual(["p1"]);
+});
+
+it.skipIf(!hasGit || process.getuid?.() === 0)(
+  "an unreadable folder gives 200 and a path-only rule",
+  async () => {
+    const repo = gitRepo("git@ssh.dev.azure.com:v3/acme/P/R");
+    const d = await start([repo], connected);
+    chmodSync(repo, 0);
+    try {
+      const res = await d.assign(repo);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        path: repo,
+        projectId: "p1",
+        ...unset,
+      });
+    } finally {
+      chmodSync(repo, 0o700);
+    }
+  },
+);
+
+it("keeps the 400, 405, 409 and 413 answers", async () => {
+  const d = await start(["/w/a"]);
+  const url = `http://127.0.0.1:${d.port}/api/assign`;
+  const post = async (body: string) =>
+    (await fetch(url, { method: "POST", body })).status;
+  expect(await post("{")).toBe(400);
+  expect(await post('{"path":"rel","projectId":"p1"}')).toBe(400);
+  expect((await d.assign("/w/a", "nope")).status).toBe(400);
+  expect((await fetch(url)).status).toBe(405);
+  expect(await post("a".repeat(64 * 1024 + 1))).toBe(413);
+  writeFileSync(d.configPath, "{ not json");
+  expect((await d.assign("/w/a")).status).toBe(409);
+});

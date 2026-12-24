@@ -159,7 +159,8 @@ beforeAll(async () => {
     tokenStates: new Map(),
     onHook: writes,
     onHookSent: writes,
-    onAssign: writes,
+    // Never called: /api/folder does not assign.
+    onAssign: writes as never,
     onSave: writes,
     onDelete: writes,
   });

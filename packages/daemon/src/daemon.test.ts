@@ -486,7 +486,13 @@ describe("POST /api/assign", () => {
     const { port, opts } = await assignSetup();
     const res = await assign(port, { path: "/w/a/", projectId: "p1" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ path: "/w/a", projectId: "p1" });
+    expect(await res.json()).toEqual({
+      path: "/w/a",
+      projectId: "p1",
+      connectionId: null,
+      repo: null,
+      remote: null,
+    });
     expect(rulesIn(opts.configPath)).toEqual([{ path: "/w/a" }]);
   });
 
