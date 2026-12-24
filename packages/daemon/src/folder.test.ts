@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -12,12 +13,30 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.js";
 import { readFolder } from "./folder.js";
 import { createLogger } from "./log.js";
+import { gitEnv } from "./projects.js";
 import { startServer } from "./server.js";
 import type { Store } from "./store.js";
 
+// tests/setup.ts gives a temp HOME and no XDG_CONFIG_HOME. This also skips /etc/gitconfig,
+// in the daemon's git too, which gets no GIT_* from process.env.
+const noSystem = vi.hoisted(() => ({ GIT_CONFIG_NOSYSTEM: "1" }));
 vi.mock("node:child_process", async (orig) => {
   const mod = await orig<typeof import("node:child_process")>();
-  return { ...mod, execFile: vi.fn(mod.execFile) };
+  const execFile = vi.fn(
+    (
+      file: string,
+      args: string[],
+      options: import("node:child_process").ExecFileOptions,
+      done: (err: Error | null, stdout: string | Buffer) => void,
+    ) =>
+      mod.execFile(
+        file,
+        args,
+        { ...options, env: { ...options.env, ...noSystem } },
+        done,
+      ),
+  );
+  return { ...mod, execFile };
 });
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
@@ -27,8 +46,10 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const noRoots = { getRoot: (_: string): string | null => null };
 
+const testEnv = () => ({ ...gitEnv(), ...noSystem });
+
 function git(repo: string, ...a: string[]) {
-  execFileSync("git", ["-C", repo, ...a], { stdio: "ignore" });
+  execFileSync("git", ["-C", repo, ...a], { stdio: "ignore", env: testEnv() });
 }
 
 function makeRepo(origin?: string) {
@@ -37,6 +58,36 @@ function makeRepo(origin?: string) {
   if (origin !== undefined) git(repo, "config", "remote.origin.url", origin);
   return repo;
 }
+
+describe.skipIf(!hasGit)("test isolation", () => {
+  it("keeps the git() helper out of an inherited GIT_DIR", () => {
+    const victim = makeRepo("https://example.org/keep");
+    vi.stubEnv("GIT_DIR", join(victim, ".git"));
+    makeRepo("https://example.org/other");
+    vi.unstubAllEnvs();
+    expect(readFileSync(join(victim, ".git", "config"), "utf8")).toContain(
+      "https://example.org/keep",
+    );
+  });
+
+  it("reads no user or system git config", async () => {
+    const repo = makeRepo();
+    const args = ["-C", repo, "config", "--list", "--show-origin"];
+    const origins = (out: string) =>
+      new Set(
+        out
+          .trim()
+          .split("\n")
+          .map((l) => l.split("\t")[0]),
+      );
+    const helper = execFileSync("git", args, { env: testEnv() });
+    const daemon = await new Promise<string>((resolve) =>
+      execFile("git", args, { env: gitEnv() }, (_, out) => resolve(`${out}`)),
+    );
+    expect(origins(`${helper}`)).toEqual(new Set(["file:.git/config"]));
+    expect(origins(daemon)).toEqual(new Set(["file:.git/config"]));
+  });
+});
 
 const ado = (host: string, repo = "My Project/Api Repo") => ({
   host,
@@ -177,10 +228,15 @@ describe.skipIf(!hasGit)("POST /api/folder", () => {
     "https://user:s3cret@dev.azure.com/acme/broken",
     "https://user:s3cret@[bad",
     "user:s3cret@github.com:o/r",
+    "token:pa/s3cret@github.com:o/r",
+    "user:pa@s3cret/x@github.com:o/r",
+    "https://token:1/s3cret@github.com/o/r",
+    "https://token:12#s3cret@github.com/o/r",
+    "https://token:12?s3cret@github.com/o/r",
   ])("never returns or logs the URL %s", async (url) => {
     const res = await postPath(makeRepo(url));
     expect(res.status).toBe(200);
-    expect(res.text + logged.join()).not.toMatch(/s3cret|_git|user/);
+    expect(res.text + logged.join()).not.toMatch(/s3cret|_git|user|token/);
   });
 
   it.each([

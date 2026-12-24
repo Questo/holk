@@ -36,6 +36,7 @@ function splitUrl(url: string): { host: string; path: string } | null {
       const u = new URL(url);
       host = u.hostname;
       path = u.pathname;
+      if (`${u.search}${u.hash}`.includes("@")) return null;
     } catch {
       return null;
     }
@@ -44,6 +45,8 @@ function splitUrl(url: string): { host: string; path: string } | null {
     if (!m) return null;
     [, host, path] = m;
   }
+  // An "@" after the host: a password with "/", "#" or "?", so `host` is part of it.
+  if (path.includes("@")) return null;
   host = host.toLowerCase();
   return /^([a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(host) ? { host, path } : null;
 }
