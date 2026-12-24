@@ -16,6 +16,7 @@ const noUsage = {
   store: {} as Store,
   getConfig: () => ({}) as Config,
   tokenStates: new Map(),
+  failedRepos: () => [],
 };
 const noHook = {
   onHook: () => {},
@@ -1230,5 +1231,149 @@ describe("POST /api/assign", () => {
       projectId: "p1",
     });
     expect(onAssign).toHaveBeenCalledWith(normalized, "p1");
+  });
+});
+
+describe("GET /api/news and POST /api/read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "holk-api-news-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const stores: Store[] = [];
+  afterEach(() => {
+    while (stores.length) stores.pop()?.close();
+  });
+  let n = 0;
+
+  const config = (projectId: string) =>
+    ({
+      clients: [{ id: "c1", connections: [{ id: "n1", organization: "org" }] }],
+      projects: [
+        {
+          id: projectId,
+          clientId: "c1",
+          paths: [{ path: "/w", connectionId: "n1", repo: "p/r" }],
+        },
+      ],
+    }) as unknown as Config;
+
+  async function newsSetup() {
+    const store = openStore(join(dir, `${n++}.db`));
+    stores.push(store);
+    const current = { config: config("p1"), failed: [] as string[] };
+    const lines: string[] = [];
+    const srv = await startServer({
+      ...noHook,
+      port: 0,
+      version: "1",
+      onShutdown: () => {},
+      log: createLogger("warn", (l) => lines.push(l)),
+      store,
+      getConfig: () => current.config,
+      failedRepos: () => current.failed,
+    });
+    open.push(srv);
+    const add = () =>
+      store.append({
+        kind: "pr.comment",
+        time: Date.now(),
+        itemId: "1",
+        path: null,
+        repo: "org/p/r",
+        branch: null,
+        dedupKey: "k",
+        payload: {
+          title: "t",
+          author: "a",
+          url: "u",
+          forMe: true,
+          excerpt: "e",
+        },
+      });
+    const url = `http://127.0.0.1:${srv.port}/api`;
+    const get = async () => {
+      const res = await fetch(`${url}/news`);
+      return { status: res.status, body: await res.json() };
+    };
+    const read = async (body: string) => {
+      const res = await fetch(`${url}/read`, { method: "POST", body });
+      return { status: res.status, text: await res.text() };
+    };
+    return { port: srv.port, store, current, lines, add, get, read };
+  }
+
+  it("returns empty items and the failed repos of the poller", async () => {
+    const { get, current } = await newsSetup();
+    current.failed = ["org/p/x"];
+    expect(await get()).toEqual({
+      status: 200,
+      body: { items: [], failedRepos: ["org/p/x"] },
+    });
+  });
+
+  it("returns items and applies a config change on the next read", async () => {
+    const { add, get, current } = await newsSetup();
+    add();
+    const first = (await get()).body.items;
+    expect(first).toMatchObject([{ id: "1", projectId: "p1" }]);
+    current.config = config("p2");
+    expect((await get()).body.items).toMatchObject([{ projectId: "p2" }]);
+  });
+
+  it("marks an item read with 204, also again and for an unknown id", async () => {
+    const { add, get, read } = await newsSetup();
+    add();
+    for (const id of ["1", "1", "999"]) {
+      expect(await read(JSON.stringify({ id }))).toEqual({
+        status: 204,
+        text: "",
+      });
+    }
+    expect((await get()).body.items).toMatchObject([{ read: true }]);
+  });
+
+  it.each(["{", "[]", "null", '"1"', "{}", '{"id":1}', '{"id":""}'])(
+    "gives 400 for the body %s",
+    async (body) => {
+      const { read } = await newsSetup();
+      const res = await read(body);
+      expect(res.status).toBe(400);
+      expect(JSON.parse(res.text)).toEqual({ error: expect.any(String) });
+    },
+  );
+
+  it("gives 413 for a body over 64 KB", async () => {
+    const { read } = await newsSetup();
+    const res = await read(JSON.stringify({ id: "x".repeat(64 * 1024) }));
+    expect(res.status).toBe(413);
+  });
+
+  it("gives 405 for a wrong method and 403 for a wrong Host or Origin", async () => {
+    const { port } = await newsSetup();
+    const Host = `127.0.0.1:${port}`;
+    for (const [method, path] of [
+      ["POST", "/api/news"],
+      ["GET", "/api/read"],
+    ] as const) {
+      expect((await raw(port, { Host }, method, path)).status).toBe(405);
+      for (const headers of [
+        { Host: "evil.com" },
+        { Host, Origin: "http://evil.com" },
+      ] as Record<string, string>[]) {
+        expect((await raw(port, headers, method, path)).status).toBe(403);
+      }
+    }
+  });
+
+  it("gives 500 and a log line for a store error", async () => {
+    const { get, read, store, lines } = await newsSetup();
+    const fail = () => {
+      throw new Error("disk gone");
+    };
+    store.news = fail;
+    store.markRead = fail;
+    const error = { error: "Internal error" };
+    expect(await get()).toEqual({ status: 500, body: error });
+    const res = await read('{"id":"1"}');
+    expect([res.status, JSON.parse(res.text)]).toEqual([500, error]);
+    expect(lines.filter((l) => l.includes("disk gone"))).toHaveLength(2);
   });
 });

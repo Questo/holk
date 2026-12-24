@@ -548,8 +548,24 @@ describe("appendAll", () => {
   it("changes nothing for an empty list", () => {
     const store = openStore(newPath());
     store.append(ev("a"));
-    store.appendAll([]);
+    expect(store.appendAll([])).toEqual([]);
     expect(store.count()).toEqual(1);
+    store.close();
+  });
+
+  it("returns the ids of the inserted rows in input order", () => {
+    const store = openStore(newPath());
+    store.append(ev("a"));
+    const ids = store.appendAll([
+      ev("a"),
+      ev("b"),
+      ev(null),
+      ev("b"),
+      ev(""),
+      prEvent("pr.comment", 9),
+    ]);
+    expect(ids).toEqual(["2", "3", "4", "5"]);
+    expect(store.news(0, 0).map((r) => r.id)).toEqual([ids[3]]);
     store.close();
   });
 });
