@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { assignPath, DuplicateRuleError } from "../../src/assign.js";
 import { openStore } from "../../src/store.js";
 
@@ -18,13 +18,6 @@ const db = openStore(join(dir, "d.db"));
 afterAll(() => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
-});
-
-// assignPath runs git without GIT_CONFIG_GLOBAL, so move the user's config away.
-beforeEach(() => {
-  const home = join(dir, "home");
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("XDG_CONFIG_HOME", home);
 });
 
 function configFile(name: string) {
@@ -43,11 +36,7 @@ describe("assignPath (integration)", () => {
   it.skipIf(!hasGit)("stores the root of a bare repository", async () => {
     const base = realpathSync(mkdtempSync(join(dir, "git-")));
     const env = {
-      ...Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
-      ),
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
+      ...process.env,
       GIT_AUTHOR_NAME: "t",
       GIT_AUTHOR_EMAIL: "t@t",
       GIT_COMMITTER_NAME: "t",

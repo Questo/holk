@@ -7,6 +7,7 @@ export default defineConfig({
       "{packages,apps}/*/test/integration/**/*.test.ts",
       "tests/**/*.test.ts",
     ],
+    setupFiles: ["./tests/setup.ts"],
     passWithNoTests: true,
   },
 });

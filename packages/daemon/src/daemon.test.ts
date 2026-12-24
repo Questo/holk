@@ -13,7 +13,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const created = vi.hoisted(() => [] as Server[]);
 vi.mock("node:http", async (orig) => {
@@ -481,22 +481,6 @@ const rulesIn = (configPath: string) =>
   JSON.parse(readFileSync(configPath, "utf8")).projects[0].paths;
 
 describe("POST /api/assign", () => {
-  const home = mkdtempSync(join(tmpdir(), "holk-home-"));
-
-  // assignPath runs real git, so move the user's git config away.
-  beforeEach(() => {
-    vi.stubEnv("HOME", home);
-    vi.stubEnv("XDG_CONFIG_HOME", home);
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("runs with HOME and XDG_CONFIG_HOME in a temp folder", () => {
-    expect(process.env.HOME).toBe(home);
-    expect(process.env.XDG_CONFIG_HOME).toBe(home);
-  });
-
   it("returns 200 with the stored path and writes the rule", async () => {
     const { port, opts } = await assignSetup();
     const res = await assign(port, { path: "/w/a/", projectId: "p1" });

@@ -1,25 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   createProjectMapper,
   createRootSaver,
@@ -33,17 +23,7 @@ const dir = realpathSync(mkdtempSync(join(tmpdir(), "holk-projects-")));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function git(cwd: string, ...a: string[]) {
-  execFileSync("git", ["-C", cwd, ...a], {
-    stdio: "ignore",
-    env: {
-      // Inherited GIT_DIR or GIT_INDEX_FILE would target the real repository.
-      ...Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
-      ),
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
+  execFileSync("git", ["-C", cwd, ...a], { stdio: "ignore" });
 }
 const commit = (cwd: string) =>
   git(
@@ -80,50 +60,6 @@ const config = {
   ],
 };
 const none = () => null;
-
-// mainRepoRoot runs git without GIT_CONFIG_GLOBAL, so move the user's config away.
-beforeEach(() => {
-  const home = join(dir, "home");
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("XDG_CONFIG_HOME", home);
-});
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe("test setup", () => {
-  it("runs with HOME and XDG_CONFIG_HOME in a temp folder", () => {
-    expect(process.env.HOME?.startsWith(dir)).toBe(true);
-    expect(process.env.XDG_CONFIG_HOME?.startsWith(dir)).toBe(true);
-  });
-
-  it.skipIf(!hasGit)(
-    "builds the test repo despite an inherited GIT_DIR",
-    () => {
-      const gitDir = mkdtempSync(join(dir, "gitdir-"));
-      vi.stubEnv("GIT_DIR", gitDir);
-      let repo = "";
-      expect(() => {
-        repo = makeRepoWithWorktree().repo;
-      }).not.toThrow();
-      expect(existsSync(join(repo, ".git"))).toBe(true);
-      expect(readdirSync(gitDir)).toEqual([]);
-    },
-  );
-
-  it.skipIf(!hasGit)(
-    "builds the test repo without the user's git config",
-    () => {
-      const home = mkdtempSync(join(dir, "home-"));
-      writeFileSync(
-        join(home, ".gitconfig"),
-        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
-      );
-      vi.stubEnv("HOME", home);
-      expect(makeRepoWithWorktree).not.toThrow();
-    },
-  );
-});
 
 describe("mainRepoRoot", () => {
   it("gives null for a missing folder and never throws", async () => {

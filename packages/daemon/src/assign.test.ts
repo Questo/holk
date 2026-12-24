@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -11,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   assignPath,
   DuplicateRuleError,
@@ -32,17 +31,7 @@ function makeRepoWithWorktree() {
   const wt = join(root, "wt");
   mkdirSync(repo);
   const git = (...a: string[]) =>
-    execFileSync("git", ["-C", repo, ...a], {
-      stdio: "ignore",
-      env: {
-        // Inherited GIT_DIR or GIT_INDEX_FILE would target the real repository.
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
-        ),
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-      },
-    });
+    execFileSync("git", ["-C", repo, ...a], { stdio: "ignore" });
   git("init", "-q");
   writeFileSync(join(repo, "f"), "x");
   git("add", "f");
@@ -71,37 +60,7 @@ function configFile(content: string = JSON.stringify(base)) {
 }
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
-// assignPath runs git without GIT_CONFIG_GLOBAL, so move the user's config away.
-beforeEach(() => {
-  const home = join(dir, "home");
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("XDG_CONFIG_HOME", home);
-});
-
 describe("assignPath", () => {
-  it("runs with HOME and XDG_CONFIG_HOME in a temp folder", () => {
-    expect(process.env.HOME?.startsWith(dir)).toBe(true);
-    expect(process.env.XDG_CONFIG_HOME?.startsWith(dir)).toBe(true);
-  });
-
-  it.skipIf(!hasGit)(
-    "builds the test repo despite an inherited GIT_DIR",
-    () => {
-      const gitDir = mkdtempSync(join(dir, "gitdir-"));
-      vi.stubEnv("GIT_DIR", gitDir);
-      try {
-        let repo = "";
-        expect(() => {
-          repo = makeRepoWithWorktree().repo;
-        }).not.toThrow();
-        expect(existsSync(join(repo, ".git"))).toBe(true);
-        expect(readdirSync(gitDir)).toEqual([]);
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    },
-  );
-
   it.skipIf(!hasGit)(
     "saves the root of a worktree when the main repository is already a rule",
     async () => {
@@ -131,23 +90,6 @@ describe("assignPath", () => {
     await expect(assignPath(file, broken, wt, "p1")).rejects.toThrow("db");
     expect(readFileSync(file, "utf8")).toBe(before);
   });
-
-  it.skipIf(!hasGit)(
-    "builds the test repo without the user's git config",
-    () => {
-      const home = mkdtempSync(join(dir, "home-"));
-      writeFileSync(
-        join(home, ".gitconfig"),
-        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
-      );
-      vi.stubEnv("HOME", home);
-      try {
-        expect(makeRepoWithWorktree).not.toThrow();
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    },
-  );
 
   it("returns the stored path and the new config", async () => {
     const result = await assignPath(configFile(), store, "/no/repo", "p1");
