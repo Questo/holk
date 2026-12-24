@@ -12,6 +12,8 @@ export interface DbusOptions {
   env?: Record<string, string | undefined>;
   // Deadline for connect, authentication and Hello.
   timeoutMs?: number;
+  // Closes the connection, also while it opens.
+  signal?: AbortSignal;
   // Undefined means there is no handler for the call.
   onCall?: (call: DbusMessage) => DbusResult | undefined;
   onSignal?: (signal: DbusMessage) => void;
@@ -65,6 +67,7 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
       closed =
         error instanceof DbusError ? error : new DbusError(String(error));
       clearTimeout(deadline);
+      o.signal?.removeEventListener("abort", abort);
       socket.destroy();
       rejectOpen(closed);
       if (byClose) return;
@@ -182,6 +185,9 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
     );
     const uid = Buffer.from(String(process.getuid?.())).toString("hex");
     socket.write(`\0AUTH EXTERNAL ${uid}\r\n`);
+    // Before it is ready, the caller still waits for the promise to reject.
+    const abort = () => (ready ? close() : fail("connection closed"));
+    o.signal?.addEventListener("abort", abort);
     socket.on("error", fail);
     socket.on("close", () => fail("connection closed"));
     socket.on("data", (chunk) => {
