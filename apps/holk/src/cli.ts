@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type DaemonOptions, loadConfig, startDaemon } from "@holk/daemon";
-import type { openUrl, startTray } from "@holk/os";
+import type { openUrl, startNotifier, startTray } from "@holk/os";
 import type { CreateProvider } from "@holk/shared";
 
 export type Ctx = {
@@ -18,6 +18,8 @@ export type Ctx = {
   startTray: typeof startTray;
   /** Required, so that a test cannot open a real browser. */
   openUrl: typeof openUrl;
+  /** Required, so that a test cannot show a real notification. */
+  startNotifier: typeof startNotifier;
   /** Required, so that a test cannot reach the real keyring. */
   keyring: NonNullable<DaemonOptions["keyring"]>;
   /** Required, so that a test cannot call the real provider. */
@@ -28,7 +30,18 @@ const USAGE = "Usage: holk <start|stop|status>\n";
 
 async function start(c: Ctx, configPath: string): Promise<number> {
   mkdirSync(c.dataDir, { recursive: true });
+  const warn = (m: string) => c.err(`${m}\n`);
+  // Before the daemon, which can notify at once. It connects at the first message.
+  const notifier = c.startNotifier({
+    warn,
+    onClick: ({ url, id }) => {
+      c.openUrl(url, warn);
+      // A summary has no id. A click comes only after a message of the daemon.
+      if (id !== undefined) daemon.markRead(id);
+    },
+  });
   const daemon = await startDaemon({
+    notify: (m) => notifier.notify(m),
     configPath,
     dbPath: join(c.dataDir, "holk.db"),
     version: c.version,
@@ -38,7 +51,6 @@ async function start(c: Ctx, configPath: string): Promise<number> {
   });
   c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
   const close = () => void daemon.close();
-  const warn = (m: string) => c.err(`${m}\n`);
   const url = `http://127.0.0.1:${daemon.port}/`;
   const stopTray = c.startTray({
     warn,
@@ -51,6 +63,7 @@ async function start(c: Ctx, configPath: string): Promise<number> {
   c.signal?.addEventListener("abort", close, { once: true });
   await daemon.stopped;
   stopTray();
+  notifier.stop();
   return 0;
 }
 
