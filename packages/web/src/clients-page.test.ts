@@ -27,6 +27,14 @@ describe("clients.html", () => {
     expect(page).toContain(part);
   });
 
+  it("shows the loading state until the script draws", () => {
+    const main = page.slice(page.indexOf("<main"), page.indexOf("</main>"));
+    expect(main).toContain("<h1>Clients &amp; projects</h1>");
+    expect(main.match(/<li>/g)).toHaveLength(3);
+    expect(main).toMatch(/<button[^>]* disabled>Add project</);
+    expect(page).toContain('<div class="bubble" hidden>');
+  });
+
   it("has no inline script, style or handler", () => {
     expect(page.match(/<script\b/g)).toHaveLength(1);
     expect(page).not.toMatch(/<style\b|\sstyle=|\son[a-z]+=/i);
