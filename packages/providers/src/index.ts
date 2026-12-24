@@ -21,6 +21,21 @@ function retryTime(header: string | null): number | undefined {
   return Number.isFinite(time) ? time : undefined;
 }
 
+const MAX_BODY_BYTES = 1024 * 1024;
+
+// Like response.json(), but stops reading at the cap.
+async function readJson(response: Response): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Throwing inside the loop also cancels the stream.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) throw new Error("Response body too large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
+}
+
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -68,19 +83,20 @@ export function createAzureDevOps(
             signal: AbortSignal.any([signal, timeout.signal]),
           },
         );
-        retryAt = retryTime(response.headers.get("retry-after")) ?? retryAt;
+        retryAt = Math.max(
+          retryAt,
+          retryTime(response.headers.get("retry-after")) ?? 0,
+        );
         const { status } = response;
-        if (
-          status === 401 ||
-          status === 203 ||
-          (status >= 300 && status < 400)
-        ) {
-          return refused(`Azure DevOps refused the token (HTTP ${status})`);
-        }
         if (status !== 200) {
-          return failed(`Azure DevOps answered HTTP ${status}`);
+          await response.body?.cancel();
+          const isRefused =
+            status === 401 || status === 203 || (status >= 300 && status < 400);
+          return isRefused
+            ? refused(`Azure DevOps refused the token (HTTP ${status})`)
+            : failed(`Azure DevOps answered HTTP ${status}`);
         }
-        const body = (await response.json()) as {
+        const body = (await readJson(response)) as {
           authenticatedUser?: { id?: unknown; providerDisplayName?: unknown };
         } | null;
         const user = body?.authenticatedUser;
