@@ -86,6 +86,14 @@ describe("dashboardSay about a row", () => {
   ] as const)("says %j", (more, words, pose, color, count) => {
     expect(of(more)).toMatchObject({ words, pose, color, count });
   });
+
+  it("names no duration for a wait under a minute", () => {
+    const lastTime = now - 59_000;
+    expect(of({ lastTime }).words).toBe("Shop is waiting for you.");
+    expect(of({ ...loose, lastTime }).words).toBe(
+      "s1 is waiting. Which project is it?",
+    );
+  });
 });
 
 const copy =
