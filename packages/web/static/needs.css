@@ -1,1 +1,14 @@
 /* The headline and the "Needs you" list. Color tokens come from base.css. */
+/* The rows themselves are in rows.css. */
+.need .name {
+  overflow-wrap: anywhere;
+}
+.need time {
+  white-space: nowrap;
+}
+/* A placeholder while loading: nothing to pick. */
+.rows li.blank {
+  height: 92px;
+  cursor: default;
+  background: none;
+}
