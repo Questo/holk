@@ -84,7 +84,10 @@ type Thread = {
   id: number;
   publishedDate: string;
   comments: Comment[];
-  properties?: { CodeReviewThreadType?: { $value?: unknown } };
+  properties?: {
+    CodeReviewThreadType?: { $value?: unknown };
+    CodeReviewRefUpdatedByDisplayName?: { $value?: unknown };
+  };
 };
 
 // ADR 0002: 0 gives no event.
@@ -235,7 +238,13 @@ function addEvents(
   }
   for (const thread of threads) {
     if (isRefUpdate(thread)) {
-      const pusher = thread.comments[0]?.author.displayName;
+      // The comment's author can be a service account, not the person.
+      const named =
+        thread.properties?.CodeReviewRefUpdatedByDisplayName?.$value;
+      const pusher =
+        typeof named === "string"
+          ? named
+          : thread.comments[0]?.author.displayName;
       const time = Date.parse(thread.publishedDate);
       if (pusher === undefined || time > now) continue;
       events.push({

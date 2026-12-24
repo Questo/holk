@@ -434,6 +434,20 @@ describe("createAzureDevOps poll", () => {
     ]);
   });
 
+  it("names the pusher, not the service account that wrote the thread", async () => {
+    const push = thread(9, [comment(1, { commentType: "system" })], {
+      properties: {
+        CodeReviewThreadType: { $value: "RefUpdate" },
+        CodeReviewRefUpdatedByDisplayName: { $value: "Eve" },
+      },
+    });
+    const lists = { active: [pr(1)] };
+    const result = await poll(lists, "proj/repo", azure(lists, { 1: [push] }));
+    expect(result.ok && result.events.at(-1)?.payload).toEqual(
+      expect.objectContaining({ author: "Eve" }),
+    );
+  });
+
   it("cuts the excerpt at 200 characters, with a key per thread", async () => {
     const long = `${"x".repeat(199)}\u{1f600}tail`;
     const threads = [
