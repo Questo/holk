@@ -114,10 +114,11 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       onShutdown: () => void stop().catch(() => {}),
       onAssign: (path, projectId) => {
         const p = assignPath(o.configPath, store, path, projectId).then((r) => {
+          const { config: next, ...rule } = r;
           // updateConfig is a queue and re-reads the file, so the last swap holds all rules.
-          swapConfig(r.config);
+          swapConfig(next);
           poller.sync(config);
-          return r.path;
+          return rule;
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));

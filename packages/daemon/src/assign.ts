@@ -1,4 +1,5 @@
-import { type Config, updateConfig } from "./config.js";
+import { type ProjectPath, updateConfig } from "./config.js";
+import { readRemote } from "./folder.js";
 import { mainRepoRoot, norm } from "./projects.js";
 import type { Store } from "./store.js";
 
@@ -35,8 +36,11 @@ export async function assignPath(
   store: Pick<Store, "getRoot" | "setRoot">,
   rawPath: string,
   projectId: string,
-): Promise<{ path: string; config: Config }> {
+) {
   const { clean, gitRoot, path } = await resolveRoot(rawPath, store);
+  const { remote } = await readRemote(clean);
+  let connectionId: string | null = null;
+  let repo: string | null = null;
   const config = await updateConfig(configFile, (c) => {
     const project = c.projects.find((p) => p.id === projectId);
     if (!project)
@@ -46,8 +50,21 @@ export async function assignPath(
     if (gitRoot) store.setRoot(clean, gitRoot);
     if (c.projects.some((p) => p.paths?.some((r) => key(r.path) === path)))
       throw new DuplicateRuleError(`Path is already a rule: ${path}`);
-    project.paths = [...(project.paths ?? []), { path }];
+    const rule: ProjectPath = { path };
+    if (remote && "organization" in remote) {
+      const organization = remote.organization.toLowerCase();
+      const match = c.clients
+        .find((client) => client.id === project.clientId)
+        ?.connections?.find(
+          (n) => n.organization.toLowerCase() === organization,
+        );
+      if (match) {
+        rule.connectionId = connectionId = match.id;
+        rule.repo = repo = remote.repo;
+      }
+    }
+    project.paths = [...(project.paths ?? []), rule];
     return c;
   });
-  return { path, config };
+  return { path, connectionId, repo, remote, config };
 }
