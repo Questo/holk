@@ -90,7 +90,7 @@ function fail(file: string, key: string, problem: string): never {
   throw new ConfigInvalidError(`Invalid config ${file}: ${key} ${problem}`);
 }
 
-const isObj = (v: unknown): v is Obj =>
+export const isObj = (v: unknown): v is Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 function str(
