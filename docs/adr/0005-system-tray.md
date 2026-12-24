@@ -64,11 +64,11 @@ returns a stop function. It never throws. On failure it logs one warning.
   owner confirmed on 2026-12-24 that it may ship.
 - Quit calls the daemon's own close function. There is no new HTTP endpoint.
 
-Fallback: if the D-Bus client does not work on GNOME, or grows past about 400 lines,
+Fallback: if the D-Bus client does not work on GNOME, or grows past about 600 lines,
 stop and use option B. That needs approval for the dependency.
 
-Amended 2026-12-24: the limit was about 250 lines. The message codec alone needed 285,
-with the bounds on network input, so the owner raised it and kept option A.
+Amended 2026-12-24: the limit was about 250 lines, then 400. Codec and connection need
+about 500 with their bounds and error handling, so the owner raised it and kept option A.
 
 ## Consequences
 
