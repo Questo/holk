@@ -86,6 +86,10 @@ export function createPoller(
 
   async function poll(p: Pair, keys: Keyring, create: CreateProvider) {
     const { signal } = p.abort;
+    const fail = (message: string) => {
+      p.failures++;
+      warn(p, message);
+    };
     let token: string | undefined;
     try {
       token = await keys.get(p.id);
@@ -93,7 +97,7 @@ export function createPoller(
       if (signal.aborted) return;
       states.set(p.id, "unchecked");
       // Not the error text: it can hold the token.
-      warn(p, "the keyring is not available");
+      fail("the keyring is not available");
       return;
     }
     if (signal.aborted) return;
@@ -103,10 +107,6 @@ export function createPoller(
       return;
     }
     if (states.get(p.id) === "missing") states.delete(p.id);
-    const fail = (message: string) => {
-      p.failures++;
-      warn(p, message);
-    };
     let inStore = true;
     try {
       const newest = store.newestPrTime(`${p.organization}/${p.repo}`);

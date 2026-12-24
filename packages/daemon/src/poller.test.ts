@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -193,7 +193,7 @@ describe("daemon", () => {
       });
       expect(res.status).toBe(204);
     };
-    return { d, polls, post };
+    return { d, polls, post, port, configPath };
   }
   const settle = () => new Promise((r) => setTimeout(r, 50));
 
@@ -208,6 +208,20 @@ describe("daemon", () => {
   it("polls a pair that a config save adds", async () => {
     const t = await start([]);
     await t.post({ project: project("p1", ["a/r"]) });
+    await settle();
+    expect(t.polls.map((p) => p.repo)).toEqual(["a/r"]);
+  });
+
+  it("polls a pair added by hand once an assign re-reads the config", async () => {
+    const t = await start([project("p1", [])]);
+    const saved = JSON.parse(readFileSync(t.configPath, "utf8"));
+    saved.projects = [project("p1", ["a/r"])];
+    writeFileSync(t.configPath, JSON.stringify(saved));
+    const res = await fetch(`http://127.0.0.1:${t.port}/api/assign`, {
+      method: "POST",
+      body: JSON.stringify({ path: "/w/a", projectId: "p1" }),
+    });
+    expect(res.status).toBe(200);
     await settle();
     expect(t.polls.map((p) => p.repo)).toEqual(["a/r"]);
   });
@@ -311,7 +325,10 @@ describe("token state", () => {
     await run();
     expect(t.states.get("n1")).toBe("unchecked");
     expect(t.created).toEqual([]);
-    await run(120);
+    // Backs off like any other failure.
+    await run(239);
+    expect(t.polls).toEqual([]);
+    await run(1);
     expect(t.states.get("n1")).toBe("ok");
   });
 });
