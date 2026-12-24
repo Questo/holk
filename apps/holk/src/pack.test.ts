@@ -89,7 +89,9 @@ describe("packed tarball", () => {
         "package/dist/holk.js",
         "package/dist/hook.js",
         "package/package.json",
-        ...["clients.js", ...staticFiles].map((f) => `package/dist/web/${f}`),
+        ...["clients.js", "dashboard.js", ...staticFiles].map(
+          (f) => `package/dist/web/${f}`,
+        ),
       ].sort(),
     );
   });
