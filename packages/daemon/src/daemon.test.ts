@@ -413,6 +413,49 @@ describe("log reader wiring", () => {
   });
 });
 
+describe("GET /api/news wiring", () => {
+  it("serves the failed repos of the poller", async () => {
+    const s = await setup({
+      clients: [
+        {
+          id: "c1",
+          name: "C",
+          color: "#000000",
+          connections: [
+            { id: "n1", provider: "azure-devops", organization: "org" },
+          ],
+        },
+      ],
+      projects: [
+        {
+          id: "p1",
+          clientId: "c1",
+          name: "P",
+          paths: [{ path: "/w", connectionId: "n1", repo: "p/r" }],
+        },
+      ],
+    });
+    const d = await startDaemon({
+      ...s.opts,
+      // No token, so the repo counts as failed at once.
+      keyring: {
+        get: async () => undefined,
+        set: async () => {},
+        delete: async () => {},
+      },
+      createProvider: () => {
+        throw new Error("not used without a token");
+      },
+    });
+    running.push(d);
+    const failed = async () => {
+      const res = await fetch(`http://127.0.0.1:${s.port}/api/news`);
+      return (await res.json()).failedRepos;
+    };
+    await vi.waitFor(async () => expect(await failed()).toEqual(["org/p/r"]));
+  });
+});
+
 describe("POST /api/hook wiring", () => {
   const post = (port: number) =>
     fetch(`http://127.0.0.1:${port}/api/hook`, {
