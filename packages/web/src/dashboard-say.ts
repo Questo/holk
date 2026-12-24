@@ -3,6 +3,7 @@ import {
   assignList,
   bubbleRow,
   type Dash,
+  isNews,
   paint,
   title,
   waiting,
@@ -94,6 +95,7 @@ function about(dash: Dash): Say {
   if (config && !config.projects.length) return greeting(count);
   const row = bubbleRow(dash);
   if (!row) return rest(dash);
+  if (isNews(row)) return emptySay(); // No words for news yet.
   return {
     words: words(row, title(row, config), now),
     pose: row.state === "waiting" ? "tilt" : "calm",

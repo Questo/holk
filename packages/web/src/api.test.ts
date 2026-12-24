@@ -3,8 +3,10 @@ import {
   ApiError,
   assignPath,
   getConfig,
+  getNews,
   getSessions,
   getUsage,
+  markRead,
   readFolder,
   saveConfig,
 } from "./api.js";
@@ -64,6 +66,24 @@ describe("requests", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: '{"path":"/a","projectId":"shop"}',
+    });
+  });
+
+  it("reads the news", async () => {
+    const fixture =
+      '{"items":[{"id":"n1","kind":"pr.vote","time":5,"title":"Fix","author":"Ann","url":"https://dev.azure.com/a","repo":"o/p/r","clientId":"acme","projectId":"shop","read":false,"vote":"approved"}],"failedRepos":["o/p/x"]}';
+    const fetch = reply(fixture);
+    await expect(getNews()).resolves.toEqual(JSON.parse(fixture));
+    expect(fetch).toHaveBeenCalledWith("/api/news", undefined);
+  });
+
+  it("posts the id of a read item", async () => {
+    const fetch = reply(null, 204);
+    await expect(markRead("n1")).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith("/api/read", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"id":"n1"}',
     });
   });
 
@@ -129,6 +149,18 @@ describe("errors", () => {
       throw new TypeError("fetch failed");
     });
     await expect(getConfig()).rejects.toEqual(error(0, "fetch failed"));
+  });
+
+  it.each([
+    ["getNews", () => getNews()],
+    ["markRead", () => markRead("n1")],
+  ])("%s rejects for an error reply and a silent daemon", async (_, call) => {
+    reply('{"error":"bad id"}', 400);
+    await expect(call()).rejects.toEqual(error(400, "bad id"));
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(call()).rejects.toEqual(error(0, "fetch failed"));
   });
 
   it("rejects a 200 reply that is not JSON", async () => {
