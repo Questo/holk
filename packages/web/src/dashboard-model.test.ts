@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Config, Session } from "./api.js";
+import type { Config, NewsItem, Session } from "./api.js";
 import {
   assignList,
   bubbleRow,
   type Dash,
+  isNews,
+  nextRow,
   parseDays,
+  queue,
   rangeStart,
+  safeUrl,
   title,
   waiting,
 } from "./dashboard-model.js";
@@ -49,12 +53,35 @@ const sessions = [
   session("early", { lastTime: 10 }),
 ];
 
+const item = (id: string, more: Partial<NewsItem> = {}): NewsItem => ({
+  id,
+  kind: "pr.comment",
+  time: 0,
+  title: "Fix",
+  author: "Ann",
+  url: "https://dev.azure.com/o/p/_git/r/pullrequest/1",
+  repo: "o/p/r",
+  clientId: "a",
+  projectId: "p2",
+  read: false,
+  ...more,
+});
+
+const news = [
+  item("old", { time: 1 }),
+  item("seen", { time: 9, read: true }),
+  item("new", { time: 5 }),
+];
+
 const dash = (more: Partial<Dash>): Dash => ({
   now: 0,
   online: true,
   config,
   sessions,
   sessionsError: "",
+  news: [],
+  newsError: "",
+  failedRepos: [],
   usage: null,
   usageError: "",
   days: 1,
@@ -98,6 +125,70 @@ describe("sessions", () => {
     expect(title(session("s", { projectId: "p2", path: "/x/y" }), null)).toBe(
       "y",
     );
+  });
+});
+
+describe("news", () => {
+  const rows = queue(dash({ news }));
+  const all = [session("early"), session("late"), item("new")];
+
+  it("tells news from sessions", () => {
+    expect(isNews(item("n"))).toBe(true);
+    expect(isNews(session("s"))).toBe(false);
+  });
+
+  it("queues waiting sessions, then unread items, newest first", () => {
+    expect(rows.map((r) => r.id)).toEqual(["early", "late", "new", "old"]);
+    expect(news[0]?.id).toBe("old");
+    expect(queue(dash({ sessions: null, news })).map((r) => r.id)).toEqual([
+      "new",
+      "old",
+    ]);
+  });
+
+  it.each([
+    ["early", "late"],
+    ["new", "early"],
+    ["gone", "early"],
+  ])("goes from %s to %s", (id, to) => {
+    expect(nextRow(all, id)?.id).toBe(to);
+  });
+
+  it("has no next row without another row", () => {
+    expect(nextRow([], "a")).toBeNull();
+    expect(nextRow([item("a")], "a")).toBeNull();
+    expect(nextRow([item("a")], "gone")?.id).toBe("a");
+  });
+
+  it.each([
+    ["seen", "seen"],
+    ["new", "new"],
+    ["gone", "early"],
+  ])("puts picked %s in the bubble as %s", (picked, id) => {
+    expect(bubbleRow(dash({ news, picked }))?.id).toBe(id);
+  });
+
+  it("puts the newest unread item in the bubble without waiting sessions", () => {
+    expect(bubbleRow(dash({ news, sessions: [] }))?.id).toBe("new");
+    expect(
+      bubbleRow(dash({ news: [item("r", { read: true })], sessions: [] })),
+    ).toBeNull();
+  });
+
+  it("titles an item by its project, else its repo", () => {
+    expect(title(item("n"), config)).toBe("Shop");
+    expect(title(item("n"), null)).toBe("r");
+  });
+
+  it("lets only https URLs through", () => {
+    expect(safeUrl("https://dev.azure.com/o")).toBe("https://dev.azure.com/o");
+    for (const bad of [
+      "javascript:alert(1)",
+      "http://x",
+      "data:text/html,x",
+      "",
+    ])
+      expect(safeUrl(bad)).toBeNull();
   });
 });
 
