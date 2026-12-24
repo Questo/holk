@@ -2,6 +2,7 @@
 
 import {
   ApiError,
+  assignPath,
   getConfig,
   getSessions,
   getUsage,
@@ -10,6 +11,8 @@ import {
 import {
   bubbleRow,
   type Dash,
+  type Days,
+  parseDays,
   rangeStart,
   waiting,
 } from "./dashboard-model.js";
@@ -22,6 +25,15 @@ import { sessionsView } from "./sessions-view.js";
 import { buildUsage } from "./usage-model.js";
 import { usageView } from "./usage-view.js";
 
+/** Blocked or unreadable storage gives Today. */
+function storedDays(): Days {
+  try {
+    return parseDays(localStorage.getItem("days"));
+  } catch {
+    return 1;
+  }
+}
+
 const dash: Dash = {
   now: Date.now(),
   online: true,
@@ -30,7 +42,7 @@ const dash: Dash = {
   sessionsError: "",
   usage: null,
   usageError: "",
-  days: 1,
+  days: storedDays(),
   picked: null,
   done: null,
   copy: "",
@@ -39,8 +51,9 @@ const dash: Dash = {
 let readAt = 0; // When the sessions on the page were read.
 let saveError = "";
 let saves = 0;
-let reading = false;
+let reading: Promise<void> | null = null;
 let readingUsage = false;
+let copyFor: string | undefined; // The row whose path was copied.
 let swayedFor = "";
 let saidFor = "";
 let written = ""; // The words in the bubble.
@@ -121,6 +134,7 @@ function drawGuide(): void {
 
 function draw(): void {
   dash.now = Date.now();
+  if (bubbleRow(dash)?.id !== copyFor) dash.copy = "";
   panel("needs", needsView(dash));
   panel("sessions", sessionsView(dash));
   panel("usage", usageView(dash));
@@ -134,15 +148,21 @@ function draw(): void {
 
 // ---- Data
 
-async function read(): Promise<void> {
-  if (reading || document.hidden) return;
-  reading = true;
+/** One read at a time. A caller during a read gets that one. */
+function read(): Promise<void> {
+  if (!reading && !document.hidden)
+    reading = readNow().finally(() => {
+      reading = null;
+    });
+  return reading ?? Promise.resolve();
+}
+
+async function readNow(): Promise<void> {
   const savesBefore = saves;
   const [config, sessions] = await Promise.allSettled([
     getConfig(),
     getSessions(Date.now() - 86_400_000),
   ]);
-  reading = false;
   const errors = [config, sessions].flatMap((r) =>
     r.status === "rejected" ? [r.reason] : [],
   );
@@ -173,8 +193,9 @@ async function read(): Promise<void> {
 async function readUsage(): Promise<void> {
   if (readingUsage || document.hidden || !dash.config) return;
   readingUsage = true;
+  const days = dash.days;
   try {
-    const from = rangeStart(dash.days, Date.now());
+    const from = rangeStart(days, Date.now());
     const reads = [
       getUsage(from, "client"),
       getUsage(from, "project"),
@@ -184,14 +205,81 @@ async function readUsage(): Promise<void> {
     // All of them end before the next read may start.
     await Promise.allSettled(reads);
     const [clients, projects, tickets, sessions] = await Promise.all(reads);
-    dash.usage = buildUsage(dash.config, clients, projects, tickets, sessions);
-    dash.usageError = "";
+    if (days === dash.days) {
+      dash.usage = buildUsage(
+        dash.config,
+        clients,
+        projects,
+        tickets,
+        sessions,
+      );
+      dash.usageError = "";
+    }
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
     // The sessions loop reports a daemon that is away.
-    if (err.status !== 0) dash.usageError = err.message;
+    if (err.status !== 0 && days === dash.days) dash.usageError = err.message;
   } finally {
     readingUsage = false;
+  }
+  // The range changed during the read: drop the reply and read the new one.
+  if (days !== dash.days) return readUsage();
+  draw();
+}
+
+function setDays(days: Days): void {
+  if (days === dash.days) return;
+  dash.days = days;
+  try {
+    localStorage.setItem("days", `${days}`);
+  } catch {
+    // Blocked storage: the range lasts until a reload.
+  }
+  // Figures of the old range must not show under the new one.
+  dash.usage = null;
+  dash.usageError = "";
+  draw();
+  void readUsage();
+}
+
+async function copyPath(): Promise<void> {
+  const row = bubbleRow(dash);
+  if (!row?.path) return;
+  let copy: Dash["copy"] = "copied";
+  try {
+    await navigator.clipboard.writeText(row.path);
+  } catch {
+    copy = "failed";
+  }
+  copyFor = row.id; // `draw` drops the state if the bubble has moved on.
+  dash.copy = copy;
+  draw();
+}
+
+async function assign(select: HTMLSelectElement): Promise<void> {
+  const path = select.name.slice("assign:".length);
+  const projectId = select.value;
+  if (!projectId) return;
+  saveError = "";
+  try {
+    const reply = await assignPath(path, projectId);
+    saves++; // The config has a new rule.
+    select.blur(); // A list in use stops the redraw.
+    await reading; // A read on its way has the old sessions.
+    await read();
+    dash.picked = dash.sessions?.find((s) => s.path === path)?.id ?? null;
+    dash.done = {
+      directory: path,
+      project:
+        dash.config?.projects.find((p) => p.id === projectId)?.name ??
+        projectId,
+      pulls: reply.repo !== null,
+    };
+    void readUsage();
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    select.value = ""; // The same choice must work again.
+    saveError = `Could not assign: ${err.message}`;
   }
   draw();
 }
@@ -220,10 +308,15 @@ async function setMascot(box: HTMLInputElement): Promise<void> {
 document.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement;
   if (field.name === "mascot") void setMascot(field);
+  if (field.name.startsWith("assign:"))
+    void assign(event.target as HTMLSelectElement);
 });
 
 document.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
+  if (act === "copy") return void copyPath();
+  if (act?.startsWith("days:")) return setDays(parseDays(act.slice(5)));
   const picked =
     target.closest<HTMLElement>("[data-pick]")?.dataset.pick ??
     (target.closest("a, button, input, select, label, summary")
