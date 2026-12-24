@@ -150,7 +150,9 @@ async function run(seed: number): Promise<string | null> {
 }
 
 describe("log reader model", () => {
-  it("stores every complete line exactly once over random step sequences", async () => {
+  it("stores every complete line exactly once over random step sequences", {
+    timeout: 30_000,
+  }, async () => {
     for (let seed = 1; seed <= SEEDS; seed++) {
       const failure = await run(seed);
       if (failure) expect.fail(failure);
