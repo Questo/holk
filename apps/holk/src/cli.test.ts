@@ -196,6 +196,63 @@ describe("tray", () => {
     await p;
   });
 
+  it("has a Quit item", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    expect(trayStarts[0]?.items?.map((i) => i.label)).toEqual(["Quit"]);
+    ac.abort();
+    await p;
+  });
+
+  const quit = () => trayStarts[0]?.items?.[0]?.onClick();
+  const exitCode = (p: Promise<number>) =>
+    Promise.race([p, new Promise((r) => setTimeout(r, 1000, "still running"))]);
+
+  it("Quit stops the server and the icon, then exits 0", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    quit();
+    expect(await exitCode(p)).toBe(0);
+    expect(trayStops).toBe(1);
+    await expect(
+      fetch(`http://127.0.0.1:${port}/api/status`),
+    ).rejects.toThrow();
+  });
+
+  it("ignores a second Quit and a Quit during shutdown", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    ac.abort();
+    quit();
+    quit();
+    expect(await exitCode(p)).toBe(0);
+    quit();
+    expect(trayStops).toBe(1);
+    expect(err).toEqual([]);
+  });
+
+  it.each(["holk stop", "Ctrl+C"])(
+    "%s still works when the tray fails to start",
+    async (how) => {
+      const ac = new AbortController();
+      // Like the real tray: it warns, never throws, and returns a stop function.
+      const p = run(["start"], {
+        ...ctx(ac.signal),
+        startTray: (o) => {
+          o.warn("tray: failed");
+          return () => {};
+        },
+      });
+      await waitUp();
+      if (how === "Ctrl+C") ac.abort();
+      else expect(await run(["stop"], ctx())).toBe(0);
+      expect(await exitCode(p)).toBe(0);
+    },
+  );
+
   it("does not start for status or stop", async () => {
     await run(["status"], ctx());
     await run(["stop"], ctx());
