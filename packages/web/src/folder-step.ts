@@ -5,6 +5,19 @@ import { html } from "./html.js";
 import type { Form, State, Step } from "./screen.js";
 import { stubSay } from "./stub-form.js";
 
+/** Why a read folder cannot become a new project, or "". */
+export function folderError(folder: Folder, app: State): string {
+  const known =
+    folder.exists || app.folders.some((f) => f.path === folder.path);
+  if (!known) return "I can't find that folder.";
+  const owner = app.config.projects.find((p) =>
+    p.paths?.some(
+      (rule) => rule.path.replace(/(?<=.)\/+$/, "") === folder.path,
+    ),
+  );
+  return owner ? `${owner.name} already has this folder.` : "";
+}
+
 type FolderStep = {
   path: string;
   app: State;
@@ -40,15 +53,8 @@ ${s.error ? html`<p class="error" id="path-error">${s.error}</p>` : ""}
       if (!(err instanceof ApiError)) throw err;
       return fail(s, err.message);
     }
-    const known =
-      folder.exists || s.app.folders.some((f) => f.path === folder.path);
-    if (!known) return fail(s, "I can't find that folder.");
-    const owner = s.app.config.projects.find((p) =>
-      p.paths?.some(
-        (rule) => rule.path.replace(/(?<=.)\/+$/, "") === folder.path,
-      ),
-    );
-    if (owner) return fail(s, `${owner.name} already has this folder.`);
+    const error = folderError(folder, s.app);
+    if (error) return fail(s, error);
     return { state: s, go: `#project=${encodeURIComponent(folder.path)}` };
   },
 };
