@@ -4,6 +4,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,7 +15,15 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { getToken } from "../../src/index.js";
 
 const bundle = fileURLToPath(
@@ -26,7 +35,8 @@ const missing = ["gnome-keyring-daemon", "dbus-daemon"].some(
 const STUB = `data:text/javascript,${encodeURIComponent(`
 const real = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
-  if (!String(url).startsWith("https://dev.azure.com/")) return real(url, init);
+  if (String(url).startsWith("http://127.0.0.1:")) return real(url, init);
+  if (!String(url).startsWith("https://dev.azure.com/")) throw new Error("unexpected fetch: " + url);
   process.stdout.write("STUB " + url + "\\n");
   return Response.json({ authenticatedUser: { id: "1", providerDisplayName: "Ada" } });
 };`)}`;
@@ -38,15 +48,23 @@ describe.skipIf(missing || process.platform !== "linux")(
     let address = "";
     let port = 0;
     let log = "";
-    const children: ChildProcess[] = [];
+    // Listens from spawn, so a 'close' that already happened is not missed.
+    const children = new Map<ChildProcess, Promise<unknown[]>>();
 
     const start = (command: string, args: string[], env: object) => {
       const child = spawn(command, args, {
         env: { PATH: process.env.PATH, ...env },
       });
-      children.push(child);
+      children.set(child, once(child, "close"));
       return child;
     };
+
+    beforeAll(() => {
+      if (!existsSync(bundle))
+        throw new Error(
+          "apps/holk/dist/holk.js is missing. Run pnpm build first.",
+        );
+    });
 
     beforeEach(async () => {
       log = "";
@@ -84,12 +102,11 @@ describe.skipIf(missing || process.platform !== "linux")(
 
     afterEach(async () => {
       chmodSync(join(dir, "config", "holk"), 0o700);
-      for (const child of children.splice(0).reverse()) {
+      for (const [child, closed] of [...children].reverse()) {
         child.kill();
-        if (child.exitCode === null && child.signalCode === null) {
-          await once(child, "exit");
-        }
+        await closed;
       }
+      children.clear();
       rmSync(dir, { recursive: true, force: true });
     });
 
@@ -163,13 +180,16 @@ describe.skipIf(missing || process.platform !== "linux")(
         ),
       );
 
-      // The file write fails after the save, so the daemon deletes the token.
-      chmodSync(join(dir, "config", "holk"), 0o500);
-      expect(await post("n2", "s3cret-2")).toBeGreaterThanOrEqual(500);
-      expect(await getToken("n2", { env })).toBeUndefined();
+      // Root ignores the read-only mode, so the write would not fail.
+      if (process.getuid?.() !== 0) {
+        // The file write fails after the save, so the daemon deletes the token.
+        chmodSync(join(dir, "config", "holk"), 0o500);
+        expect(await post("n2", "s3cret-2")).toBeGreaterThanOrEqual(500);
+        expect(await getToken("n2", { env })).toBeUndefined();
+      }
 
       child.kill("SIGTERM");
-      expect((await once(child, "exit"))[0]).toBe(0);
+      expect((await children.get(child))?.[0]).toBe(0);
       expect(log + file()).not.toContain("s3cret");
     }, 20_000);
 
@@ -180,7 +200,7 @@ describe.skipIf(missing || process.platform !== "linux")(
       expect(file()).toBe(before);
       expect(child.exitCode).toBeNull();
       child.kill("SIGTERM");
-      expect((await once(child, "exit"))[0]).toBe(0);
+      expect((await children.get(child))?.[0]).toBe(0);
       expect(log).not.toContain("s3cret");
     }, 20_000);
   },
