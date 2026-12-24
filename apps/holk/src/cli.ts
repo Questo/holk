@@ -8,6 +8,8 @@ export type Ctx = {
   configDir: string;
   dataDir: string;
   version: string;
+  /** The built web app that the daemon serves. */
+  webDir: string;
   out: (s: string) => void;
   err: (s: string) => void;
   /** Aborts a running `start`, like SIGINT or SIGTERM. */
@@ -30,6 +32,7 @@ async function start(c: Ctx, configPath: string): Promise<number> {
     configPath,
     dbPath: join(c.dataDir, "holk.db"),
     version: c.version,
+    webDir: c.webDir,
     keyring: c.keyring,
     createProvider: c.createProvider,
   });

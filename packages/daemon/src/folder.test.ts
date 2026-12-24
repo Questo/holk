@@ -7,8 +7,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.js";
 import { readFolder } from "./folder.js";
@@ -189,6 +189,20 @@ describe.skipIf(!hasGit)("POST /api/folder", () => {
     expect(writes).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["~/x", "x"],
+    ["~", ""],
+  ])("answers %s as for the home folder", async (short, rest) => {
+    // Inside the test: each test gets its own HOME.
+    const full = join(homedir(), rest);
+    const res = await postPath(short);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.text)).toEqual(
+      JSON.parse((await postPath(full)).text),
+    );
+    expect(isAbsolute(JSON.parse(res.text).path)).toBe(true);
+  });
+
   it("answers remote null when there is nothing to read", async () => {
     const plain = mkdtempSync(join(dir, "plain-"));
     const broken = makeRepo("https://github.com/o/r");
@@ -248,7 +262,7 @@ describe.skipIf(!hasGit)("POST /api/folder", () => {
     "{}",
     '{"path":""}',
     '{"path":"rel"}',
-    '{"path":"~/x"}',
+    '{"path":"~name/x"}',
     '{"path":1}',
   ])("answers 400 for %s", async (body) => {
     const res = await post(body);
