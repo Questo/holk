@@ -4,7 +4,7 @@ import type { Config } from "./config.js";
 import type { Store } from "./store.js";
 
 // Inherited GIT_DIR and friends override -C.
-function gitEnv() {
+export function gitEnv() {
   return Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
   );
