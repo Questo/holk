@@ -56,14 +56,17 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
     let ready = false;
     let closed: DbusError | undefined;
 
+    const rejectOpen = (error: DbusError) => {
+      for (const settle of pending.values()) settle(error);
+      pending.clear();
+    };
     const fail = (error: unknown, byClose?: boolean) => {
       if (closed) return;
       closed =
         error instanceof DbusError ? error : new DbusError(String(error));
       clearTimeout(deadline);
       socket.destroy();
-      for (const settle of pending.values()) settle(closed);
-      pending.clear();
+      rejectOpen(closed);
       if (byClose) return;
       if (ready) o.onClose?.(closed);
       else reject(closed);
@@ -166,7 +169,9 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
           o.warn?.(`dbus: skipped a message: ${message}`);
           if (header?.type === 1) {
             answer(header, { errorName: `${ERROR}Failed` });
-          } else settle(header?.replySerial, error as DbusError);
+          } else if (header) settle(header.replySerial, error as DbusError);
+          // It may have been any open call's reply, so none can be left waiting.
+          else rejectOpen(error as DbusError);
         }
       }
     };

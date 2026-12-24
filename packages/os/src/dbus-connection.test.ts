@@ -250,6 +250,35 @@ describe("connectDbus", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("rejects open calls when a skipped header does not say which", async () => {
+    const bus = await fakeBus("OK 1234", (b, m) => {
+      if (m.member !== "Second") return;
+      const bytes = encodeMessage({
+        type: 2,
+        flags: 0,
+        serial: 60,
+        replySerial: m.serial,
+        body: [],
+      });
+      // The reply serial field becomes an int16, so the header is unreadable.
+      bytes[bytes.indexOf("\x05\x01u\0", 0, "latin1") + 2] = "n".charCodeAt(0);
+      b.socket().write(bytes);
+    });
+    const onClose = vi.fn();
+    const warn = vi.fn();
+    const connection = await connectDbus({ env: bus.env, onClose, warn });
+    const results = await Promise.allSettled([
+      connection.call({ member: "First" }),
+      connection.call({ member: "Second" }),
+    ]);
+    expect(results).toMatchObject([
+      { status: "rejected", reason: { name: "DbusError" } },
+      { status: "rejected", reason: { name: "DbusError" } },
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("waits for the header of a long message before it answers", async () => {
     const bus = await fakeBus();
     await connectDbus({ env: bus.env });
