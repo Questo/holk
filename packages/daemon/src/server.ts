@@ -14,6 +14,7 @@ import {
 import { type Config, ConfigInvalidError } from "./config.js";
 import { readFolder } from "./folder.js";
 import type { Logger } from "./log.js";
+import { newsItems, parseRead } from "./news.js";
 import { createProjectMapper } from "./projects.js";
 import {
   BadFieldError,
@@ -60,6 +61,8 @@ export type ServerOptions = {
   store: Store;
   /** The config in memory. Read on each request, so a swap shows at once. */
   getConfig: () => Config;
+  /** The repos the poller cannot read. Read on each news request. */
+  failedRepos: () => string[];
   /** Stores one hook event. A throw gives 500. */
   onHook: (event: HolkEvent) => void;
   /** Runs after the 204 is sent. */
@@ -248,7 +251,7 @@ export function startServer(
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
   const { store, getConfig, tokenStates, onSave, onDelete } = opts;
-  const { now = Date.now, webFiles } = opts;
+  const { now = Date.now, webFiles, failedRepos } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -328,7 +331,7 @@ export function startServer(
     }
   }
 
-  /** Runs one config write. */
+  /** Runs one write: the config or a read mark. */
   async function handleWrite(
     req: IncomingMessage,
     res: ServerResponse,
@@ -474,6 +477,22 @@ export function startServer(
         return json(res, 405, { error: "Method not allowed" });
       }
       return handleSessions(req.url ?? "", res);
+    }
+    if (path === "/api/news") {
+      if (req.method !== "GET") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      return respond(res, "news", (config) => ({
+        items: newsItems(store, config, now()),
+        failedRepos: failedRepos(),
+      }));
+    }
+    if (path === "/api/read") {
+      if (req.method !== "POST") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      const read = async (body: string) => store.markRead(parseRead(body));
+      return void handleWrite(req, res, "read", read);
     }
     if (path === "/api/config") {
       if (req.method === "POST") {

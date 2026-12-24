@@ -110,6 +110,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       getConfig: () => config,
       // Empty at start, so every connection is `unchecked`.
       tokenStates: checker.states,
+      failedRepos: () => poller.failedRepos(),
       onHook: (e) => store.append(e),
       onHookSent: (cwd) => {
         const p = saveRoot(cwd)
