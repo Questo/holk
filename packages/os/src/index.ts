@@ -5,6 +5,7 @@ export {
   type KeyringOptions,
   setToken,
 } from "./keyring.js";
+export { type NotifierOptions, startNotifier } from "./notifier.js";
 export { type OpenUrlOptions, openUrl } from "./open-url.js";
 export { configDir, dataDir, type PathOptions } from "./paths.js";
 export { startTray, type TrayOptions } from "./tray.js";
