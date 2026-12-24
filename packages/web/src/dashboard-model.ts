@@ -1,6 +1,6 @@
 // The dashboard's data shapes and the helpers its panels share (issue 172).
 
-import type { Config, Session, Totals } from "./api.js";
+import type { Config, NewsItem, Session, Totals } from "./api.js";
 import { baseName, type Html, html } from "./html.js";
 
 export type { Totals, UsageRow } from "./api.js";
@@ -37,6 +37,10 @@ export type Dash = {
   /** The last 24 hours. */
   sessions: Session[] | null;
   sessionsError: string;
+  news: NewsItem[];
+  newsError: string;
+  /** Repos that could not be polled. */
+  failedRepos: string[];
   usage: UsageTree | null;
   usageError: string;
   days: Days;
@@ -53,14 +57,42 @@ export const waiting = (sessions: Session[]): Session[] =>
     .filter((s) => s.state === "waiting")
     .sort((a, b) => a.lastTime - b.lastTime);
 
-export function bubbleRow({ sessions, picked }: Dash): Session | null {
-  const all = sessions ?? [];
-  return all.find((s) => s.id === picked) ?? waiting(all)[0] ?? null;
+export type Row = Session | NewsItem;
+
+export const isNews = (row: Row): row is NewsItem => "kind" in row;
+
+/** What needs the user: waiting sessions, then unread items, newest first. */
+export const queue = ({ sessions, news }: Dash): Row[] => [
+  ...waiting(sessions ?? []),
+  ...news.filter((n) => !n.read).sort((a, b) => b.time - a.time),
+];
+
+/** The row after `id`, wrapping. Null if there is no other row. */
+export function nextRow(rows: Row[], id: string): Row | null {
+  const to = rows[(rows.findIndex((r) => r.id === id) + 1) % rows.length];
+  return to && to.id !== id ? to : null;
 }
 
-export const title = (session: Session, config: Config | null): string =>
-  config?.projects.find((p) => p.id === session.projectId)?.name ??
-  (session.path ? baseName(session.path) : "Unknown directory");
+/** An item's URL comes from the provider: only https may become a link. */
+export const safeUrl = (url: string): string | null =>
+  url.startsWith("https://") ? url : null;
+
+export function bubbleRow(dash: Dash): Row | null {
+  const { sessions, news, picked } = dash;
+  return (
+    [...(sessions ?? []), ...news].find((r) => r.id === picked) ??
+    queue(dash)[0] ??
+    null
+  );
+}
+
+export const title = (row: Row, config: Config | null): string => {
+  const path = isNews(row) ? row.repo : row.path;
+  return (
+    config?.projects.find((p) => p.id === row.projectId)?.name ??
+    (path ? baseName(path) : "Unknown directory")
+  );
+};
 
 /** A session's color: the project's own, else its client's. */
 export function paint(

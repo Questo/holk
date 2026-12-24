@@ -12,6 +12,7 @@ import {
   bubbleRow,
   type Dash,
   type Days,
+  isNews,
   parseDays,
   rangeStart,
   waiting,
@@ -40,6 +41,9 @@ const dash: Dash = {
   config: null,
   sessions: null,
   sessionsError: "",
+  news: [],
+  newsError: "",
+  failedRepos: [],
   usage: null,
   usageError: "",
   days: storedDays(),
@@ -122,7 +126,7 @@ function drawGuide(): void {
     written = view.words.text;
     // For the same row, new words are only a new time.
     const sayKey = row
-      ? `${row.id} ${row.state} ${row.projectId} ${Boolean(dash.done)}`
+      ? `${row.id} ${isNews(row) ? row.read : row.state} ${row.projectId} ${Boolean(dash.done)}`
       : written;
     $("say").setAttribute("aria-live", sayKey === saidFor ? "off" : "polite");
     if (written) saidFor = sayKey;
@@ -244,7 +248,7 @@ function setDays(days: Days): void {
 
 async function copyPath(): Promise<void> {
   const row = bubbleRow(dash);
-  if (!row?.path) return;
+  if (!row || isNews(row) || !row.path) return;
   let copy: Dash["copy"] = "copied";
   try {
     await navigator.clipboard.writeText(row.path);

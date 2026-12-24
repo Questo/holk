@@ -14,6 +14,7 @@ describe("parseRoute", () => {
     ["#project=%2Fwork%2Fa%20b", "project", "/work/a b"],
     ["#client=c1", "client", "c1"],
     ["#client=c1:k2", "client", "c1:k2"],
+    ["#edit=p%201", "edit", "p 1"],
   ])("reads %s", (hash, screen, arg) => {
     expect(parseRoute(hash)).toEqual({ screen, arg });
   });
@@ -36,6 +37,7 @@ describe("routeRow", () => {
     expect(routeRow({ screen: "client", arg: "c1:k2" })).toBe("client:c1");
     expect(routeRow({ screen: "project", arg: "/a:b" })).toBe("folder:/a:b");
     expect(routeRow({ screen: "add", arg: "" })).toBe("");
+    expect(routeRow({ screen: "edit" as const, arg: "p1" })).toBe("project:p1");
   });
 });
 

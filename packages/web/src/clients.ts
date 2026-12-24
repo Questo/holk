@@ -8,7 +8,7 @@ import { footView, guideView } from "./guide.js";
 import { html } from "./html.js";
 import { listView } from "./list.js";
 import { listSay } from "./list-say.js";
-import { projectForm } from "./project-form.js";
+import { editForm, projectForm } from "./project-form.js";
 import type { Form, Say, State, Step } from "./screen.js";
 import {
   looseFolders,
@@ -30,6 +30,7 @@ const forms: Record<Exclude<Route["screen"], "list">, Form<unknown>> = {
   add: folderStep,
   project: projectForm,
   client: clientForm,
+  edit: editForm,
 };
 
 type FormScreen = {
