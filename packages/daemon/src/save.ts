@@ -156,7 +156,7 @@ function checkConnectionIds(config: Config, project: Project): void {
 }
 
 /** A leading `~` becomes the home directory. */
-const expand = (path: string) =>
+export const expand = (path: string) =>
   normalize(path.replace(/^~(?=\/|$)/, () => homedir()));
 
 function checkDuplicatePaths(config: Config): void {

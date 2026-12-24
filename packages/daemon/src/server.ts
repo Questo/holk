@@ -18,6 +18,7 @@ import { createProjectMapper } from "./projects.js";
 import {
   BadFieldError,
   type DeleteBody,
+  expand,
   NotEmptyError,
   parseDelete,
   parseSave,
@@ -199,10 +200,9 @@ function parseFolder(body: string): { path: string } | string {
     return "Body must be an object";
   }
   const { path } = v as Record<string, unknown>;
-  if (typeof path !== "string" || !isAbsolute(path)) {
-    return "path must be a non-empty absolute path";
-  }
-  return { path: normalize(path) };
+  const full = typeof path === "string" ? expand(path) : "";
+  if (!isAbsolute(full)) return "path must be a non-empty absolute path";
+  return { path: full };
 }
 
 /**
