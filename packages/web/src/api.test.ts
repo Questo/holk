@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  assignPath,
   getConfig,
   getSessions,
+  getUsage,
   readFolder,
   saveConfig,
 } from "./api.js";
@@ -33,6 +35,47 @@ describe("requests", () => {
     const fetch = reply('{"sessions":[{"id":"s1"}]}');
     await expect(getSessions(5)).resolves.toEqual([{ id: "s1" }]);
     expect(fetch).toHaveBeenCalledWith("/api/sessions?from=5", undefined);
+  });
+
+  it("reads the usage rows", async () => {
+    const fixture =
+      '{"rows":[{"clientId":"acme","projectId":"shop","ticket":"KH-77","input":1000,"output":200,"cacheWrite":0,"cacheRead":0,"cost":0.12,"unpricedModels":[],"activeMs":60000},{"clientId":null,"projectId":null,"ticket":null,"input":5,"output":5,"cacheWrite":0,"cacheRead":0,"cost":null,"unpricedModels":["x"],"activeMs":0}]}';
+    const fetch = reply(fixture);
+    await expect(getUsage(0, "ticket")).resolves.toEqual(
+      JSON.parse(fixture).rows,
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/usage?from=0&groupBy=ticket",
+      undefined,
+    );
+  });
+
+  it("posts an assignment", async () => {
+    const answer = {
+      path: "/a",
+      projectId: "shop",
+      connectionId: null,
+      repo: null,
+      remote: null,
+    };
+    const fetch = reply(JSON.stringify(answer));
+    await expect(assignPath("/a", "shop")).resolves.toEqual(answer);
+    expect(fetch).toHaveBeenCalledWith("/api/assign", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"path":"/a","projectId":"shop"}',
+    });
+  });
+
+  it.each([400, 409])("throws the daemon's error on %d", async (status) => {
+    reply('{"error":"path twice"}', status);
+    await expect(assignPath("/a", "shop")).rejects.toEqual(
+      expect.objectContaining({
+        name: "ApiError",
+        status,
+        message: "path twice",
+      }),
+    );
   });
 
   it("posts a folder path", async () => {
