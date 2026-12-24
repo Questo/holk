@@ -66,3 +66,19 @@ type EventRow = {
 export type HolkEvent = {
   [K in Kind]: EventRow & { kind: K; payload: Payloads[K] };
 }[Kind];
+
+export type ProviderFailure = {
+  ok: false;
+  reason: "refused" | "failed";
+  message: string;
+};
+// The `repo` of a provider event is `<organization>/<project>/<repository>`.
+export type Provider = {
+  check(signal: AbortSignal): Promise<{ ok: true } | ProviderFailure>;
+  poll(
+    repo: string, // the config value, "<project>/<repository>"
+    since: number, // UTC ms: also return PRs that closed after this
+    signal: AbortSignal,
+  ): Promise<{ ok: true; events: HolkEvent[] } | ProviderFailure>;
+};
+export type CreateProvider = (organization: string, token: string) => Provider;
