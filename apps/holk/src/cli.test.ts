@@ -33,6 +33,27 @@ const fakeTray: Ctx["startTray"] = (o) => {
   };
 };
 
+let notifierStarts: Parameters<Ctx["startNotifier"]>[0][];
+let notified: Parameters<ReturnType<Ctx["startNotifier"]>["notify"]>[0][];
+/** For each notifier stop, the status of the server at that time. */
+let notifierStops: Promise<number>[];
+
+// A fake, so no test shows a real notification.
+const fakeNotifier: Ctx["startNotifier"] = (o) => {
+  notifierStarts.push(o);
+  return {
+    notify: (m) => void notified.push(m),
+    stop: () => {
+      notifierStops.push(
+        fetch(`http://127.0.0.1:${port}/api/status`).then(
+          (r) => r.status,
+          () => 0,
+        ),
+      );
+    },
+  };
+};
+
 // Fakes, so no test reaches the real keyring or Azure DevOps.
 const fakeKeyring: Ctx["keyring"] = {
   get: async () => undefined,
@@ -62,6 +83,7 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   signal,
   startTray: fakeTray,
   openUrl: fakeOpenUrl,
+  startNotifier: fakeNotifier,
   keyring: fakeKeyring,
   createProvider: fakeCreateProvider,
 });
@@ -93,6 +115,9 @@ beforeEach(async () => {
   trayStarts = [];
   trayStops = 0;
   opened = [];
+  notifierStarts = [];
+  notified = [];
+  notifierStops = [];
   statusAtTrayStart = undefined;
   port = await freePort();
   writeConfig(JSON.stringify({ port }));
@@ -403,6 +428,144 @@ describe("tray", () => {
     expect(await run(["start"], ctx())).toBe(1);
     expect(trayStarts).toHaveLength(0);
     busy.close();
+  });
+});
+
+describe("notifications", () => {
+  const prUrl = "https://dev.azure.com/org/p/_git/r/pullrequest/1";
+
+  // A real daemon that polls one new review request.
+  const startWithNews = async (over: Partial<Ctx> = {}) => {
+    writeConfig(
+      JSON.stringify({
+        port,
+        clients: [
+          {
+            id: "c1",
+            name: "C1",
+            connections: [
+              { id: "n1", provider: "azure-devops", organization: "org" },
+            ],
+          },
+        ],
+        projects: [
+          {
+            id: "p1",
+            clientId: "c1",
+            name: "P1",
+            paths: [{ path: dir, connectionId: "n1", repo: "p/r" }],
+          },
+        ],
+      }),
+    );
+    const ac = new AbortController();
+    const done = run(["start"], {
+      ...ctx(ac.signal),
+      keyring: { ...fakeKeyring, get: async () => "t" },
+      createProvider: () => ({
+        check: async () => ({ ok: true }),
+        poll: async () => ({
+          ok: true,
+          events: [
+            {
+              kind: "pr.review_requested",
+              time: Date.now(),
+              itemId: "1",
+              path: null,
+              repo: "org/p/r",
+              branch: null,
+              dedupKey: "k1",
+              payload: {
+                url: prUrl,
+                author: "Ann",
+                title: "Fix",
+                forMe: true,
+              },
+            },
+          ],
+        }),
+      }),
+      ...over,
+    });
+    await waitUp();
+    await vi.waitFor(() => expect(notified).toHaveLength(1));
+    return { ac, done };
+  };
+
+  const news = async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/news`);
+    return ((await res.json()) as { items: { read: boolean }[] }).items;
+  };
+
+  it("forwards the message of the daemon unchanged", async () => {
+    const { ac, done } = await startWithNews();
+    expect(notified).toEqual([
+      {
+        title: "P1: Review requested",
+        body: "Ann wants your review of “Fix”.",
+        url: prUrl,
+        id: expect.any(String),
+      },
+    ]);
+    ac.abort();
+    await done;
+  });
+
+  it("a click opens the URL and marks the item read", async () => {
+    const { ac, done } = await startWithNews();
+    notifierStarts[0]?.onClick({ url: prUrl, id: notified[0]?.id });
+    expect(opened.map((o) => o[0])).toEqual([prUrl]);
+    expect(await news()).toMatchObject([{ read: true }]);
+    ac.abort();
+    await done;
+  });
+
+  it("a click on a summary opens the URL and marks nothing", async () => {
+    const { ac, done } = await startWithNews();
+    notifierStarts[0]?.onClick({ url: `http://127.0.0.1:${port}/` });
+    expect(opened.map((o) => o[0])).toEqual([`http://127.0.0.1:${port}/`]);
+    expect(await news()).toMatchObject([{ read: false }]);
+    ac.abort();
+    await done;
+  });
+
+  it("writes warnings to stderr and keeps the daemon running", async () => {
+    const { ac, done } = await startWithNews({
+      // Like the real openUrl: it warns and never throws.
+      openUrl: (_url, warn) => warn("open url: xdg-open: ENOENT"),
+    });
+    notifierStarts[0]?.warn("notify: no server");
+    notifierStarts[0]?.onClick({ url: prUrl });
+    expect(err.join("")).toBe(
+      "notify: no server\nopen url: xdg-open: ENOENT\n",
+    );
+    expect((await fetch(`http://127.0.0.1:${port}/api/status`)).status).toBe(
+      200,
+    );
+    ac.abort();
+    await done;
+  });
+
+  it.each(["SIGINT or SIGTERM", "holk stop", "Quit"])(
+    "stops once, after the daemon, on %s",
+    async (how) => {
+      const ac = new AbortController();
+      const done = run(["start"], ctx(ac.signal));
+      await waitUp();
+      expect(notifierStops).toHaveLength(0);
+      // index.ts turns both signals into an abort.
+      if (how === "SIGINT or SIGTERM") ac.abort();
+      else if (how === "holk stop") await run(["stop"], ctx());
+      else trayStarts[0]?.items?.find((i) => i.label === "Quit")?.onClick();
+      expect(await done).toBe(0);
+      expect(await Promise.all(notifierStops)).toEqual([0]);
+    },
+  );
+
+  it("does not start for status or stop", async () => {
+    await run(["status"], ctx());
+    await run(["stop"], ctx());
+    expect(notifierStarts).toHaveLength(0);
   });
 });
 

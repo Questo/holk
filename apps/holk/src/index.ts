@@ -8,6 +8,7 @@ import {
   getToken,
   openUrl,
   setToken,
+  startNotifier,
   startTray,
 } from "@holk/os";
 import { createAzureDevOps } from "@holk/providers";
@@ -33,6 +34,7 @@ process.exitCode = await run(process.argv.slice(2), {
   signal: ac.signal,
   startTray,
   openUrl,
+  startNotifier,
   keyring: { get: getToken, set: setToken, delete: deleteToken },
   createProvider: createAzureDevOps,
 });
