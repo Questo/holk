@@ -15,6 +15,7 @@ import {
   clientLive,
   editClient,
 } from "./client-fields.js";
+import { askDelete, deleteButton } from "./delete.js";
 import { folderError } from "./folder-step.js";
 import { COLORS, type Html, html, nestBox, plural } from "./html.js";
 import {
@@ -25,7 +26,7 @@ import {
   samePath,
   toSaveBody,
 } from "./project-draft.js";
-import type { FieldError, Form, State, Step } from "./screen.js";
+import type { FieldError, Form, State } from "./screen.js";
 import { previewHtml } from "./ticket.js";
 
 type ProjectForm = {
@@ -95,37 +96,7 @@ function deleteView({ saved, deleting }: ProjectForm, busy: boolean): Html {
   if (!saved) return html``;
   return saved.paths?.length
     ? html`<p class="hint">To delete this project, remove its folders and save.</p>`
-    : html`<p class="buttons"><button type="button" class="button plain" name="delete" data-act="delete"${busy ? " disabled" : ""}>${deleting ? "Deleting..." : "Delete project"}</button></p>`;
-}
-
-/** The saved name and client, not what is typed. */
-function askDelete(s: ProjectForm, saved: Project): Step<ProjectForm> {
-  const state = { ...s, saveError: "", deleteError: "" };
-  return {
-    state: s,
-    confirm: {
-      ask: `Delete ${saved.name}? This cannot be undone.`,
-      busy: { ...state, deleting: true },
-      run: async () => {
-        try {
-          await deleteProject(saved.id);
-        } catch (err) {
-          if (!(err instanceof ApiError)) throw err;
-          return {
-            state: { ...state, deleteError: err.message },
-            focus: "delete",
-          };
-        }
-        return {
-          state,
-          done: {
-            message: `Done. ${saved.name} is deleted.`,
-            rowKey: `client:${saved.clientId}`,
-          },
-        };
-      },
-    },
-  };
+    : deleteButton("project", deleting, busy);
 }
 
 function formView(s: ProjectForm, draft: ProjectDraft, busy: boolean): Html {
@@ -281,7 +252,19 @@ export const projectForm: Form<ProjectForm> = {
   act: (s, action) => {
     const { draft } = s;
     if (!draft) return { state: s };
-    if (action === "delete" && s.saved) return askDelete(s, s.saved);
+    // The saved name and client, not what is typed.
+    const { saved } = s;
+    if (action === "delete" && saved)
+      return askDelete(
+        s,
+        { ...s, saveError: "", deleteError: "" },
+        `Delete ${saved.name}? This cannot be undone.`,
+        () => deleteProject(saved.id),
+        {
+          message: `Done. ${saved.name} is deleted.`,
+          rowKey: `client:${saved.clientId}`,
+        },
+      );
     if (action === "add-connection") {
       const { client, focus } = addConnection(draft.client);
       return { state: { ...s, draft: { ...draft, client } }, focus };
