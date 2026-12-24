@@ -5,6 +5,7 @@ import { assignPath } from "./assign.js";
 import { loadConfig } from "./config.js";
 import { configSummary, createLogger } from "./log.js";
 import { scanLogs } from "./log-reader.js";
+import { createPoller } from "./poller.js";
 import { createRootSaver } from "./projects.js";
 import { saveConfig } from "./save.js";
 import { startServer } from "./server.js";
@@ -40,6 +41,13 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   let stop: () => Promise<void> = async () => {};
   const saveRoot = createRootSaver(store);
   const checker = createTokenChecker(log, o.createProvider);
+  const poller = createPoller(
+    log,
+    store,
+    checker.states,
+    o.keyring,
+    o.createProvider,
+  );
   const logsDir = o.logsDir ?? join(homedir(), ".claude", "projects");
   let inFlight: Promise<void> | undefined;
   let closing = false;
@@ -61,6 +69,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
         try {
           closing = true;
           checker.close();
+          poller.close();
           clearInterval(timer);
           await server?.close();
           await inFlight;
@@ -109,6 +118,10 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           checker.lost,
         ).then((next) => {
           config = next;
+          poller.sync(
+            next,
+            body.tokens.map((t) => t.id),
+          );
           return () => body.tokens.forEach(checker.check);
         });
         pending.add(p);
@@ -124,6 +137,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   if (!closing) {
     timer = setInterval(tick, o.scanIntervalMs ?? 2000);
     tick();
+    poller.sync(config);
   }
   log.info(`started ${configSummary(config)}`);
   return { port: server.port, stopped, close: stop };
