@@ -32,6 +32,7 @@ sessions at the same time and jumps between them.
 - Tested support for macOS and Windows. The code is written for them, tested on Linux.
   The keyring, and so providers and notifications, work on Linux only in version 1
   (ADR 0006, ADR 0009).
+  Autostart also works on Linux only in version 1.
 
 ## 4. Concepts
 
@@ -246,10 +247,11 @@ gets its old events back.
 - **Live state** comes from Claude Code hooks. Hooks must exit fast, use a short
   timeout, and fail silently. A broken hook must never slow or block a session.
   A hook sends its event as an HTTP POST to `http://127.0.0.1:<port>/api/hook`.
-  `holk install` writes the port into the hook command. If the daemon is down, the
+  `holk install` writes the port into the hook arguments. If the daemon is down, the
   hook exits silently and the event is lost. Token usage is not lost, because the
   daemon reads it from the session logs. The hook gives up after 1 second.
-- **Hook command**: `node <absolute path>/dist/hook.js <port>`. The hook reads one JSON
+- **Hook command**: `command` is the absolute path of Node. `args` is
+  `["<absolute path>/dist/hook.js", "<port>"]`. No shell runs. The hook reads one JSON
   object from stdin and maps `hook_event_name`: `SessionStart` to `session.started`,
   `SessionEnd` to `session.stopped`, `UserPromptSubmit` to `session.prompt`, `Stop` to
   `session.idle`, and `Notification` with `notification_type` `permission_prompt` or
@@ -258,7 +260,7 @@ gets its old events back.
   always exits 0. It quits after 1 second, including the stdin read. If the port
   argument is missing or bad, it exits silently.
 - **Hook entries** go in the user-level `~/.claude/settings.json`: one entry with the
-  hook command and `timeout: 2` on each of the five events, with no matcher.
+  hook command, `type: "command"` and `timeout: 2` on each of the five events, with no matcher.
 - **Session state**: running after a prompt, idle after a turn finishes, waiting for
   input after a permission or question prompt. The state "waiting" ends at the next
   prompt or turn end.
@@ -360,6 +362,7 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 - Setting `port`: the port of the web server. Default: `24655`.
   If the port is busy, the daemon exits with a clear error. It does not pick
   another port, because the hooks need a fixed address.
+  After a change, run `holk install` again.
 - Setting `logLevel`: `error`, `warn`, `info` or `debug`. Default: `info`.
 - Setting `activeGapMinutes`: the gap that ends an active period. Default: 5.
 - Setting `prices`: the price table. Per model: price per million tokens, in US dollars (USD), for `input`,
@@ -401,12 +404,36 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 
 ## 12. Install
 
-- `npm install -g holk`, then `holk install`.
+- `npm install -g holk`, then `holk install`. Command name: `holk`. No admin rights.
 - The build bundles all workspace packages into the `holk` package. Users install
   one package. The workspace is a development structure only.
-- `holk install` registers a user-level autostart (systemd user unit on Linux,
-  launchd on macOS, Task Scheduler on Windows). No admin rights.
-- Command name: `holk`.
+- `holk install` writes the Claude Code hook entries (SPEC 7). On Linux it also writes
+  and enables the systemd user unit `holk.service`, in `$XDG_CONFIG_HOME/systemd/user`
+  or `~/.config/systemd/user`. On other platforms it says that autostart is not
+  available and names `holk start`.
+- It uses the absolute path of the Node that runs it and of its own files. Run it again
+  after a change of Node version, install folder or `port`.
+- It shows the hook entries that it removes and adds, and the unit file. It shows no
+  other settings. It asks once. Only `y` or `yes` writes. Without a terminal it writes
+  nothing and exits 1.
+- It replaces earlier Holk hook entries, also hand-added ones: command hooks that run
+  `holk/dist/hook.js`. It keeps all other settings. If nothing changes, it does not
+  write the settings file.
+- A missing settings file counts as empty. Holk writes a temp file, then renames it. It
+  keeps the file mode and follows a symlink. If the file is invalid, or changes while
+  Holk waits for the answer, Holk exits 1 and does not write it.
+- It exits 1 before it writes if `CLAUDE_CONFIG_DIR` is set, `config.json` is invalid,
+  or another service uses the port.
+- The unit runs `holk start` in the graphical session and logs to the journal
+  (`journalctl --user -u holk`). It restarts after a failure, at most 5 starts in 60
+  seconds. It does not restart after `holk stop` or "Quit". Stopping it does not close
+  a browser that Holk opened. It holds `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if they
+  are set at install.
+- `holk install` stops a running Holk, starts the unit, and waits up to 10 seconds for
+  `GET /api/status`. If there is no answer, it names the log command and exits 1.
+- `holk uninstall` shows the change and asks in the same way. It removes the hook
+  entries, and stops and removes the unit. It keeps the config, data and tokens. Run it
+  before `npm uninstall -g holk`.
 
 ## 13. Build order
 
@@ -419,8 +446,7 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 5. Notifier and click-to-open.
 6. Dashboard UI and settings UI from the UX designs.
 7. Tray and mascot.
-8. Installer and autostart. Remove the hand-added hook entries before you run
-   `holk install`.
+8. Installer and autostart.
 
 Steps 2 and 3 come first because they are local and need no tokens.
 
