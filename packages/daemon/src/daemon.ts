@@ -109,7 +109,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
           checker.lost,
         ).then((next) => {
           config = next;
-          return () => body.tokens.forEach(checker.check);
+          return () => body.tokens?.forEach(checker.check);
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));
