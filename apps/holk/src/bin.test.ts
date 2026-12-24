@@ -67,9 +67,9 @@ describe("holk bin", () => {
       ),
     ].map((m) => m[1]);
 
-  it("maps holk to dist/holk.js and ships only the two bundles", () => {
+  it("maps holk to dist/holk.js and ships the two bundles and the web app", () => {
     expect(json.bin).toEqual({ holk: "dist/holk.js" });
-    expect(json.files).toEqual(["dist/holk.js", "dist/hook.js"]);
+    expect(json.files).toEqual(["dist/holk.js", "dist/hook.js", "dist/web"]);
   });
 
   it("lists rolldown and all @holk/* packages as devDependencies", () => {

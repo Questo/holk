@@ -171,6 +171,7 @@ a[aria-disabled="true"] {
   cursor: default;
 }
 .button {
+  display: inline-block;
   padding: 8px 14px;
   font-weight: 600;
   text-decoration: none;
