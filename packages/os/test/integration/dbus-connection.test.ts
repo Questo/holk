@@ -139,6 +139,44 @@ describe.skipIf(missing)("connectDbus on a private dbus-daemon", () => {
     expect(stdout).toBe("connection closed");
   });
 
+  it("stays connected after failing handlers and messages over 1 MiB", async () => {
+    const onClose = vi.fn();
+    const warn = vi.fn();
+    const server = await connect({
+      onClose,
+      warn,
+      onCall: (m) => {
+        if (m.member === "Throws") throw new Error("handler");
+        const size = m.member === "Big" ? 2 ** 21 : 1;
+        return { signature: "ay", body: [Buffer.alloc(size)] };
+      },
+    });
+    const client = await connect({ onClose, warn });
+    const target = { destination: server.name, path: "/a" };
+    const failed = "org.freedesktop.DBus.Error.Failed";
+    await expect(client.call({ ...target, member: "Throws" })).rejects.toThrow(
+      failed,
+    );
+    // Too long as a call: the server skips it and answers Failed.
+    await expect(
+      client.call({
+        ...target,
+        member: "Fine",
+        signature: "ay",
+        body: [Buffer.alloc(2 ** 21)],
+      }),
+    ).rejects.toThrow(failed);
+    // Too long as a reply: the caller skips it and rejects that call.
+    await expect(client.call({ ...target, member: "Big" })).rejects.toThrow(
+      "message too long",
+    );
+    await expect(client.call({ ...target, member: "Fine" })).resolves.toEqual([
+      [0],
+    ]);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   // Last: it stops the bus.
   it("reports once when the bus goes away", async () => {
     const onClose = vi.fn();
