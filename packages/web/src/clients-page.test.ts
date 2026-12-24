@@ -27,6 +27,10 @@ describe("clients.html", () => {
     expect(page).toContain(part);
   });
 
+  it("links to the dashboard", () => {
+    expect(page).toContain('<a href="index.html">Dashboard</a>');
+  });
+
   it("shows the loading state until the script draws", () => {
     const main = page.slice(page.indexOf("<main"), page.indexOf("</main>"));
     expect(main).toContain("<h1>Clients &amp; projects</h1>");
