@@ -24,7 +24,9 @@ function selectorsOf(el: HTMLElement): string[] {
   // "Next" picks another row each time.
   if (pick) return [quoted("data-pick", pick), "[data-pick]"];
   if (href) return [quoted("href", href)];
-  return el.tagName === "SUMMARY" ? ["summary"] : [];
+  if (el.tagName !== "SUMMARY") return [];
+  const key = el.parentElement?.dataset.key;
+  return [key ? `${quoted("data-key", key)} > summary` : "summary"];
 }
 
 /** A `data-key`, or else the position. */
