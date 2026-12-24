@@ -27,6 +27,7 @@ import { sessionRows } from "./sessions.js";
 import type { Store } from "./store.js";
 import { KeyringUnavailableError } from "./tokens.js";
 import { type Mapper, usageRows } from "./usage.js";
+import type { WebFiles } from "./web-files.js";
 
 const MAX_BODY = 64 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,6 +35,17 @@ const MAX_RANGE_MS = 32 * DAY_MS;
 const HOOK_KINDS: readonly string[] = KINDS.filter((k) =>
   /^session\.(started|stopped|prompt|idle|waiting)$/.test(k),
 );
+
+/** ADR 0008. Every response has these. */
+const SECURITY_HEADERS = [
+  ["x-content-type-options", "nosniff"],
+  ["cache-control", "no-cache"],
+  [
+    "content-security-policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+      "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  ],
+] as const;
 
 export type TokenState = "missing" | "unchecked" | "ok" | "refused";
 
@@ -62,6 +74,8 @@ export type ServerOptions = {
   onDelete: (body: DeleteBody) => Promise<unknown>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
+  /** The web app. Without it, `/` shows a placeholder page. */
+  webFiles?: WebFiles;
 };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -234,7 +248,7 @@ export function startServer(
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
   const { store, getConfig, tokenStates, onSave, onDelete } = opts;
-  const { now = Date.now } = opts;
+  const { now = Date.now, webFiles } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
   let origins: string[] = [];
@@ -395,6 +409,8 @@ export function startServer(
   }
 
   const server = createServer((req, res) => {
+    // First, so errors and 403 have them too. writeHead keeps them.
+    for (const [name, value] of SECURITY_HEADERS) res.setHeader(name, value);
     const { origin } = req.headers;
     if (!hosts.includes(req.headers.host ?? "")) {
       return json(res, 403, { error: "Forbidden host" });
@@ -471,6 +487,17 @@ export function startServer(
     }
     if (path?.startsWith("/api/") || path === "/api") {
       return json(res, 404, { error: "Not found" });
+    }
+    const file = webFiles?.get(path ?? "");
+    if (webFiles && (file || path === "/")) {
+      if (req.method !== "GET") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      if (!file) {
+        return res.writeHead(302, { location: "/clients.html" }).end();
+      }
+      res.writeHead(200, { "content-type": file.type });
+      return res.end(file.body);
     }
     if (path === "/" && req.method === "GET") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
