@@ -124,10 +124,10 @@ describe("dbus message fuzz", () => {
     expect(unexpected.slice(0, 3)).toEqual([]);
   }, 60_000);
 
-  // Variants bound their own depth, but each may carry a long array signature.
-  // Built by hand, so that only the decoder recurses.
+  // Each variant may carry a long array signature, so the depth limit must count
+  // arrays too. Built by hand, so that only the decoder recurses.
   it.each([10, 100, 250])(
-    "gives a catchable error or a value for %i arrays per variant",
+    "gives a DbusError for %i arrays per variant",
     (arrays) => {
       const header = encodeMessage({
         type: 4,
@@ -153,14 +153,7 @@ describe("dbus message fuzz", () => {
         bytes.writeUInt32LE(body.length - start, header.length + at);
       }
       bytes.writeUInt32LE(body.length, 4);
-      let outcome = "value";
-      try {
-        decodeMessage(bytes);
-      } catch (error) {
-        outcome = (error as Error).name;
-      }
-      // RangeError is a stack overflow: catchable, but not a DbusError.
-      expect(outcome).toBe(arrays < 250 ? "value" : "RangeError");
+      expect(() => decodeMessage(bytes)).toThrow(DbusError);
     },
   );
 });
