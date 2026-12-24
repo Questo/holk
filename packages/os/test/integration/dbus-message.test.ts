@@ -82,6 +82,61 @@ describe("dbus message against GLib", () => {
   });
 });
 
+// The container limit must stay far above what the tray sends and receives.
+describe("dbus message tray traffic", () => {
+  const variant = (signature: string, value: unknown) => ({ signature, value });
+  const message = (signature: string, body: unknown[]) => ({
+    type: 2,
+    flags: 0,
+    serial: 2,
+    replySerial: 1,
+    signature,
+    body,
+  });
+  const item = (id: number) =>
+    variant("(ia{sv}av)", [
+      id,
+      [
+        ["label", variant("s", `Item ${id}`)],
+        ["enabled", variant("b", true)],
+        ["visible", variant("b", true)],
+        ["icon-name", variant("s", "holk")],
+        ["toggle-type", variant("s", "checkmark")],
+        ["toggle-state", variant("i", 1)],
+      ],
+      [],
+    ]);
+  const ids = Array.from({ length: 1000 }, (_, i) => i);
+  // 128x128 ARGB.
+  const pixmap = [128, 128, new Array(128 * 128 * 4).fill(255)];
+
+  it.each([
+    [
+      "dbusmenu GetLayout with 1000 items",
+      message("u(ia{sv}av)", [1, [0, [], ids.map(item)]]),
+    ],
+    [
+      "dbusmenu EventGroup with 1000 events",
+      message("a(isvu)", [
+        ids.map((id) => [id, "clicked", variant("i", 0), 0]),
+      ]),
+    ],
+    [
+      "StatusNotifierItem properties with pixmaps and tooltip",
+      message("a{sv}", [
+        [
+          ["IconPixmap", variant("a(iiay)", [pixmap, pixmap])],
+          ["ToolTip", variant("(sa(iiay)ss)", ["", [pixmap], "Holk", "ok"])],
+        ],
+      ]),
+    ],
+  ])("round-trips %s", (_name, sent) => {
+    const result = decodeMessage(encodeMessage(sent));
+    if (result === "need more") throw new Error("complete message");
+    expect(result.message).toEqual(sent);
+  });
+});
+
 describe("dbus message fuzz", () => {
   it("only returns or throws DbusError on damaged input", () => {
     const base = encodeMessage({
