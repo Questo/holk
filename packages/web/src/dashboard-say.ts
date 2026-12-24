@@ -1,12 +1,15 @@
-import type { Session } from "./api.js";
+import type { NewsItem, Session } from "./api.js";
 import {
   assignList,
   bubbleRow,
   type Dash,
   isNews,
+  nextRow,
   paint,
+  queue,
+  type Row,
+  safeUrl,
   title,
-  waiting,
 } from "./dashboard-model.js";
 import { formatDuration } from "./format.js";
 import { baseName, type Html, html, plural } from "./html.js";
@@ -46,13 +49,31 @@ function action(row: Session, { config, copy, online }: Dash): Html {
   return html`<button type="button" class="button" data-act="copy"${off(online)}>Copy path</button>${note && html`<span>${note}</span>`}`;
 }
 
-function next(row: Session, queue: Session[], online: boolean): Html | false {
-  const at = queue.findIndex((s) => s.id === row.id);
-  const to = queue[(at + 1) % queue.length];
+const DID: Partial<Record<NewsItem["kind"], string>> = {
+  "pr.comment": "commented on",
+  "pr.reply": "replied to you on",
+  "pr.mention": "mentioned you in",
+};
+
+function news(item: NewsItem): string {
+  if (item.kind === "pr.review_requested")
+    return `${item.author} wants your review of “${item.title}”.`;
+  // A vote's words are the vote itself.
+  return `${item.author} ${item.vote ?? DID[item.kind]} “${item.title}”.`;
+}
+
+function newsActions(item: NewsItem, online: boolean): Html {
+  const url = safeUrl(item.url);
+  const read = !item.read && html` data-read="${item.id}"`;
+  return html`${url && html`<a class="button" href="${url}" target="_blank" rel="noopener noreferrer"${read}>Open pull request</a>`}${!item.read && html`<button type="button" class="button plain" data-act="read"${read}${off(online)}>Mark read</button>`}`;
+}
+
+function next(row: Row, rows: Row[], online: boolean): Html | false {
+  const to = nextRow(rows, row.id);
+  const at = rows.findIndex((r) => r.id === row.id);
   return (
-    to !== undefined &&
-    to.id !== row.id &&
-    html`<button type="button" class="button plain" data-pick="${to.id}"${off(online)}>Next${at < 0 ? "" : ` ${at + 1} of ${queue.length}`}</button>`
+    to !== null &&
+    html`<button type="button" class="button plain" data-pick="${to.id}"${off(online)}>Next${at < 0 ? "" : ` ${at + 1} of ${rows.length}`}</button>`
   );
 }
 
@@ -65,8 +86,8 @@ const greeting = (count: number): Say => ({
 });
 
 /** No row to talk about. Silent when it does not know what the sessions are. */
-function rest({ config, sessions, sessionsError }: Dash): Say {
-  if (!config || !sessions || sessionsError) return emptySay();
+function rest({ config, sessions, sessionsError, newsError }: Dash): Say {
+  if (!config || !sessions || sessionsError || newsError) return emptySay();
   const n = sessions.filter((s) => s.state === "running").length;
   return {
     ...emptySay(),
@@ -77,8 +98,8 @@ function rest({ config, sessions, sessionsError }: Dash): Say {
 
 function about(dash: Dash): Say {
   const { config, now, done, online } = dash;
-  const queue = waiting(dash.sessions ?? []);
-  const count = queue.length;
+  const rows = queue(dash);
+  const count = rows.length;
   if (done) {
     const picked = dash.sessions?.find((s) => s.id === dash.picked);
     const only = done.pulls
@@ -95,13 +116,20 @@ function about(dash: Dash): Say {
   if (config && !config.projects.length) return greeting(count);
   const row = bubbleRow(dash);
   if (!row) return rest(dash);
-  if (isNews(row)) return emptySay(); // No words for news yet.
+  const shared = { color: paint(row, config), count };
+  const more = next(row, rows, online);
+  if (isNews(row))
+    return {
+      ...shared,
+      words: news(row),
+      pose: row.vote === "approved" ? "happy" : row.read ? "calm" : "tilt",
+      actions: html`${newsActions(row, online)}${more}`,
+    };
   return {
+    ...shared,
     words: words(row, title(row, config), now),
     pose: row.state === "waiting" ? "tilt" : "calm",
-    color: paint(row, config),
-    count,
-    actions: html`${action(row, dash)}${next(row, queue, online)}`,
+    actions: html`${action(row, dash)}${more}`,
   };
 }
 
