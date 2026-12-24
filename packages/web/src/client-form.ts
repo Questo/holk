@@ -10,8 +10,8 @@ import {
   editClient,
 } from "./client-fields.js";
 import { html } from "./html.js";
+import { emptySay } from "./say.js";
 import type { FieldError, Form } from "./screen.js";
-import { stubSay } from "./stub-form.js";
 
 type ClientForm = {
   client: Client;
@@ -45,7 +45,7 @@ ${s.saveError ? html`<p class="error" role="alert">${s.saveError}</p>` : ""}
 <p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy ? "Saving..." : "Save"}</button><a class="link" href="#">Cancel</a></p>
 </form>`,
   say: (s) => ({
-    ...stubSay(),
+    ...emptySay(),
     words: s.forToken
       ? `Paste a new token for ${s.name}. It goes straight to your system keyring.`
       : `You're changing ${s.name}. Changes here count for old sessions too.`,

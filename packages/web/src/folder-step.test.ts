@@ -106,8 +106,7 @@ describe("folderStep view", () => {
     expect(out).toContain('placeholder="/home/you/work/project"');
     expect(out).toContain('<option value="/tmp/&#34;loose&#34;">');
     expect(out).toContain(">Read folder</button>");
-    expect(out).toContain('data-act="cancel">Cancel</button>');
-    expect(folderStep.act(s, "cancel").go).toBe("");
+    expect(out).toContain('<a class="link" href="#">Cancel</a>');
   });
 
   it("disables the button while busy", async () => {
