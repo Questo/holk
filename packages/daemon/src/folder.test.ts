@@ -161,6 +161,7 @@ beforeAll(async () => {
     onHookSent: writes,
     onAssign: writes,
     onSave: writes,
+    onDelete: writes,
   });
 });
 afterAll(() => server.close());

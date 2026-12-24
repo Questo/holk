@@ -871,3 +871,141 @@ describe("POST /api/config", () => {
     expect(await view(port)).toMatchObject({ mascot: true });
   });
 });
+
+describe("POST /api/delete", () => {
+  const conn = (id: string) => ({
+    id,
+    provider: "azure-devops",
+    organization: "org",
+  });
+  const config = {
+    clients: [
+      { id: "full", name: "F" },
+      { id: "c1", name: "C1", connections: [conn("n1"), conn("n2")] },
+      { id: "bare", name: "B" },
+    ],
+    projects: [
+      { id: "p1", clientId: "full", name: "P1", paths: [{ path: "/w/a" }] },
+      { id: "empty", clientId: "full", name: "E", paths: [] },
+    ],
+  };
+  const both: [string, string][] = [
+    ["n1", "t1"],
+    ["n2", "t2"],
+  ];
+
+  const start = async (failing: string[] = [], noKeyring = false) => {
+    const tokens = new Map(both);
+    const run = <T>(op: string, value: () => T) =>
+      failing.includes(op)
+        ? Promise.reject(new Error("t1 t2"))
+        : Promise.resolve(value());
+    const keyring = {
+      get: (id: string) => run(`get ${id}`, () => tokens.get(id)),
+      set: (id: string, t: string) =>
+        run(`set ${id}`, () => void tokens.set(id, t)),
+      delete: (id: string) => run(`delete ${id}`, () => void tokens.delete(id)),
+    };
+    const s = await setup(config);
+    const d = await startDaemon(noKeyring ? s.opts : { ...s.opts, keyring });
+    running.push(d);
+    const post = (body: unknown) =>
+      fetch(`http://127.0.0.1:${s.port}/api/delete`, {
+        method: "POST",
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+    const file = () => readFileSync(s.opts.configPath, "utf8");
+    return { ...s, post, file, tokens };
+  };
+  const ids = (list: { id: string }[]) => list.map((e) => e.id);
+
+  it("removes an empty project and keeps the events", async () => {
+    const { post, file, port, dbPath } = await start();
+    await fetch(`http://127.0.0.1:${port}/api/hook`, {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "session.started",
+        sessionId: "s",
+        cwd: "/w/a",
+      }),
+    });
+    expect((await post({ projectId: "empty" })).status).toBe(204);
+    expect(ids(JSON.parse(file()).projects)).toEqual(["p1"]);
+    expect(eventCount(dbPath)).toBe(1);
+  });
+
+  it("deletes the tokens of a client and removes it", async () => {
+    const { post, file, tokens, port } = await start();
+    expect((await post({ clientId: "c1" })).status).toBe(204);
+    expect(ids(JSON.parse(file()).clients)).toEqual(["full", "bare"]);
+    expect([...tokens]).toEqual([]);
+    const res = await fetch(`http://127.0.0.1:${port}/api/config`);
+    const view = (await res.json()) as { clients: { id: string }[] };
+    expect(ids(view.clients)).toEqual(["full", "bare"]);
+  });
+
+  it.each<[string, unknown, number]>([
+    ["bad JSON", "{bad", 400],
+    ["a null body", "null", 400],
+    ["neither key", {}, 400],
+    ["both keys", { projectId: "empty", clientId: "bare" }, 400],
+    ["a number id", { projectId: 1 }, 400],
+    ["an unknown project", { projectId: "no" }, 400],
+    ["an unknown client", { clientId: "no" }, 400],
+    ["a project with paths", { projectId: "p1" }, 409],
+    ["a client with projects", { clientId: "full" }, 409],
+    ["a body over 64 KB", { clientId: "a".repeat(64 * 1024) }, 413],
+  ])("changes nothing for %s", async (_n, body, status) => {
+    const { post, file, tokens, lines } = await start();
+    const before = file();
+    const res = await post(body);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+    expect(file()).toBe(before);
+    expect([...tokens]).toEqual(both);
+    expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
+  });
+
+  it("gives 409 and keeps an invalid config file", async () => {
+    const { post, file, opts, tokens } = await start();
+    writeFileSync(opts.configPath, "{bad");
+    expect((await post({ clientId: "c1" })).status).toBe(409);
+    expect(file()).toBe("{bad");
+    expect([...tokens]).toEqual(both);
+  });
+
+  it.each<[string, string[], boolean]>([
+    ["there is none", [], true],
+    ["a read fails", ["get n2"], false],
+    ["a later delete fails", ["delete n2"], false],
+  ])("gives 503 for a keyring when %s", async (_n, failing, noKeyring) => {
+    const { post, file, tokens, lines } = await start(failing, noKeyring);
+    const before = file();
+    const res = await post({ clientId: "c1" });
+    expect(res.status).toBe(503);
+    expect((await res.text()) + lines.join()).not.toContain("t1 t2");
+    expect(file()).toBe(before);
+    expect(tokens).toEqual(new Map(both));
+  });
+
+  it("puts the tokens back when the write fails", async () => {
+    const { post, file, opts, tokens } = await start();
+    const before = file();
+    mkdirSync(`${realpathSync(opts.configPath)}.${process.pid}.tmp`);
+    expect((await post({ clientId: "c1" })).status).toBe(500);
+    expect(file()).toBe(before);
+    expect(tokens).toEqual(new Map(both));
+  });
+
+  it("deletes a client with no connections without a keyring", async () => {
+    const { post, file } = await start([], true);
+    expect((await post({ clientId: "bare" })).status).toBe(204);
+    expect(ids(JSON.parse(file()).clients)).toEqual(["full", "c1"]);
+  });
+
+  it("gives 405 for a wrong method", async () => {
+    const { port } = await start();
+    const res = await fetch(`http://127.0.0.1:${port}/api/delete`);
+    expect(res.status).toBe(405);
+  });
+});

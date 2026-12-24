@@ -79,26 +79,25 @@ const call = async <T>(run: () => Promise<T>) => {
 };
 
 /**
- * Writes all tokens or none, and returns the undo. A write that fails can still take
+ * Writes all tokens or none, and returns the undo. No `token` deletes. A write that fails can still take
  * effect (a timeout), so the undo covers it too.
  * shortcut: a timed-out write that lands after the undo stays; re-read it if that happens.
  */
 export async function putTokens(
   keyring: Keyring | undefined,
-  tokens: NewToken[],
+  tokens: { id: string; token?: string }[],
   lost: (id: string) => void,
 ): Promise<() => Promise<void>> {
   if (!keyring) throw new KeyringUnavailableError();
+  const put = (id: string, value: string | undefined) =>
+    value === undefined ? keyring.delete(id) : keyring.set(id, value);
   const old = new Map<string, string | undefined>();
   for (const { id } of tokens) old.set(id, await call(() => keyring.get(id)));
   const written: string[] = [];
   const undo = async () => {
     for (const id of written) {
-      const value = old.get(id);
       try {
-        await (value === undefined
-          ? keyring.delete(id)
-          : keyring.set(id, value));
+        await put(id, old.get(id));
       } catch {
         lost(id);
       }
@@ -107,7 +106,7 @@ export async function putTokens(
   for (const { id, token } of tokens) {
     written.push(id);
     try {
-      await call(() => keyring.set(id, token));
+      await call(() => put(id, token));
     } catch (e) {
       await undo();
       throw e;
