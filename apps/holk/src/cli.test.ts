@@ -11,6 +11,21 @@ let dir: string;
 let out: string[];
 let err: string[];
 let port: number;
+let trayStarts: Parameters<Ctx["startTray"]>[0][];
+let trayStops: number;
+let statusAtTrayStart: Promise<number> | undefined;
+
+// A fake, so no test reaches the session bus or shows an icon.
+const fakeTray: Ctx["startTray"] = (o) => {
+  trayStarts.push(o);
+  statusAtTrayStart = fetch(`http://127.0.0.1:${port}/api/status`).then(
+    (r) => r.status,
+    () => 0,
+  );
+  return () => {
+    trayStops++;
+  };
+};
 
 const freePort = () =>
   new Promise<number>((res) => {
@@ -27,6 +42,7 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   out: (s) => out.push(s),
   err: (s) => err.push(s),
   signal,
+  startTray: fakeTray,
 });
 
 const writeConfig = (text: string) => {
@@ -53,6 +69,9 @@ beforeEach(async () => {
   vi.stubEnv("USERPROFILE", dir);
   out = [];
   err = [];
+  trayStarts = [];
+  trayStops = 0;
+  statusAtTrayStart = undefined;
   port = await freePort();
   writeConfig(JSON.stringify({ port }));
 });
@@ -133,6 +152,68 @@ describe("start", () => {
     expect(err.join("")).not.toBe("");
     ac.abort();
     await first;
+  });
+});
+
+describe("tray", () => {
+  it("starts once, after the server listens", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    expect(trayStarts).toHaveLength(1);
+    expect(await statusAtTrayStart).toBe(200);
+    ac.abort();
+    await p;
+  });
+
+  it("stops when signalled", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    expect(trayStops).toBe(0);
+    ac.abort();
+    expect(await p).toBe(0);
+    expect(trayStops).toBe(1);
+  });
+
+  it("stops on holk stop", async () => {
+    const p = run(["start"], ctx(new AbortController().signal));
+    await waitUp();
+    expect(await run(["stop"], ctx())).toBe(0);
+    expect(await p).toBe(0);
+    expect(trayStops).toBe(1);
+  });
+
+  it("writes a warning to stderr and keeps the daemon running", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    trayStarts[0]?.warn("tray: no watcher");
+    expect(err.join("")).toBe("tray: no watcher\n");
+    const res = await fetch(`http://127.0.0.1:${port}/api/status`);
+    expect(res.status).toBe(200);
+    ac.abort();
+    await p;
+  });
+
+  it("does not start for status or stop", async () => {
+    await run(["status"], ctx());
+    await run(["stop"], ctx());
+    expect(trayStarts).toHaveLength(0);
+  });
+
+  it("does not start when the config is invalid", async () => {
+    writeConfig("{ nope");
+    expect(await run(["start"], ctx())).toBe(1);
+    expect(trayStarts).toHaveLength(0);
+  });
+
+  it("does not start when the port is busy", async () => {
+    const busy = createServer();
+    await new Promise<void>((r) => busy.listen(port, "127.0.0.1", r));
+    expect(await run(["start"], ctx())).toBe(1);
+    expect(trayStarts).toHaveLength(0);
+    busy.close();
   });
 });
 
