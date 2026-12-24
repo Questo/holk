@@ -234,6 +234,75 @@ describe("assignPath", () => {
     expect(rules).toHaveLength(2);
   });
 
+  const connection = (id: string, organization: string) => ({
+    id,
+    provider: "azure-devops",
+    organization,
+  });
+  const withConnections = {
+    ...base,
+    clients: [
+      { id: "other", name: "O", connections: [connection("o1", "theirs")] },
+      {
+        id: "c",
+        name: "C",
+        connections: [
+          connection("n0", "else"),
+          connection("n1", "ACME"),
+          connection("n2", "acme"),
+        ],
+      },
+    ],
+  };
+  function makeRepoWithOrigin(url?: string) {
+    const repo = mkdtempSync(join(dir, "r-"));
+    execFileSync("git", ["-C", repo, "init", "-q"]);
+    if (url) execFileSync("git", ["-C", repo, "remote", "add", "origin", url]);
+    return repo;
+  }
+
+  it.skipIf(!hasGit)(
+    "stores the first connection of the client that matches the organization",
+    async () => {
+      const path = makeRepoWithOrigin("git@ssh.dev.azure.com:v3/Acme/P/R");
+      const file = configFile(JSON.stringify(withConnections));
+      const result = await assignPath(file, store, path, "p1");
+      const rule = { connectionId: "n1", repo: "P/R" };
+      expect(result).toMatchObject({
+        ...rule,
+        remote: {
+          host: "ssh.dev.azure.com",
+          organization: "Acme",
+          repo: "P/R",
+        },
+      });
+      expect(read(file).projects[0].paths).toEqual([{ path, ...rule }]);
+    },
+  );
+
+  it.skipIf(!hasGit).each([
+    ["no remote", undefined],
+    ["another host", "https://github.com/acme/r.git"],
+    ["an unknown organization", "https://dev.azure.com/nobody/P/_git/R"],
+    ["another client's organization", "https://dev.azure.com/theirs/P/_git/R"],
+    ["a repo the config rejects", "git@ssh.dev.azure.com:v3/acme/P/.."],
+  ])("stores a path-only rule for %s", async (_, url) => {
+    const path = makeRepoWithOrigin(url);
+    const file = configFile(JSON.stringify(withConnections));
+    const result = await assignPath(file, store, path, "p1");
+    expect(result).toMatchObject({ connectionId: null, repo: null });
+    expect(read(file).projects[0].paths).toEqual([{ path }]);
+  });
+
+  it("stores a path-only rule for a folder that does not exist", async () => {
+    const result = await assignPath(configFile(), store, "/no/repo", "p1");
+    expect(result).toMatchObject({
+      connectionId: null,
+      repo: null,
+      remote: null,
+    });
+  });
+
   it("gives ConfigInvalidError and leaves an invalid file unchanged", async () => {
     const file = configFile("{ not json");
     await expect(assignPath(file, store, "/new", "p1")).rejects.toThrow(

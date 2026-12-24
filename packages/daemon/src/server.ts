@@ -6,7 +6,11 @@ import {
 import type { AddressInfo } from "node:net";
 import { isAbsolute, normalize } from "node:path";
 import { type HolkEvent, type HookKind, KINDS } from "@holk/shared";
-import { DuplicateRuleError, UnknownProjectError } from "./assign.js";
+import {
+  type assignPath,
+  DuplicateRuleError,
+  UnknownProjectError,
+} from "./assign.js";
 import { type Config, ConfigInvalidError } from "./config.js";
 import { readFolder } from "./folder.js";
 import type { Logger } from "./log.js";
@@ -40,8 +44,11 @@ export type ServerOptions = {
   onHook: (event: HolkEvent) => void;
   /** Runs after the 204 is sent. */
   onHookSent: (cwd: string) => void;
-  /** Adds a path rule and resolves with the stored path. */
-  onAssign: (path: string, projectId: string) => Promise<string>;
+  /** Adds a path rule and resolves with what it stored and the git remote. */
+  onAssign: (
+    path: string,
+    projectId: string,
+  ) => Promise<Omit<Awaited<ReturnType<typeof assignPath>>, "config">>;
   /** Saves the body of POST /api/config. A returned function runs after the 204. */
   onSave: (body: SaveBody) => Promise<unknown>;
   /** The clock for the default `to` and the 4-hour rule. */
@@ -264,8 +271,8 @@ export function startServer(
     const v = parseAssign(body);
     if (typeof v === "string") return json(res, 400, { error: v });
     try {
-      const path = await onAssign(v.path, v.projectId);
-      return json(res, 200, { path, projectId: v.projectId });
+      const { path, ...rule } = await onAssign(v.path, v.projectId);
+      return json(res, 200, { path, projectId: v.projectId, ...rule });
     } catch (err) {
       if (err instanceof UnknownProjectError) {
         return json(res, 400, { error: err.message });

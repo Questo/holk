@@ -88,7 +88,21 @@ export function parseRemote(url: string): Remote | null {
   if (!organization || !/^[a-z0-9-]+$/i.test(organization)) return null;
   if (!project || !repo || rest.length > 0) return null;
   if (project.includes("/") || repo.includes("/")) return null;
+  // The config rejects such a `repo`, so an assign must not try to store it.
+  if ([project, repo].some((s) => ["", ".", ".."].includes(s.trim())))
+    return null;
   return { host, organization, repo: `${project}/${repo}` };
+}
+
+export async function readRemote(
+  dir: string,
+): Promise<{ exists: boolean; remote: Remote | null }> {
+  const exists = await stat(dir).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+  const url = exists ? await originUrl(dir) : null;
+  return { exists, remote: url === null ? null : parseRemote(url) };
 }
 
 export async function readFolder(
@@ -96,11 +110,6 @@ export async function readFolder(
   store: Pick<Store, "getRoot">,
 ) {
   const { clean, path } = await resolveRoot(rawPath, store);
-  const exists = await stat(clean).then(
-    (s) => s.isDirectory(),
-    () => false,
-  );
   // On `clean`, not `path`: a submodule has its own origin.
-  const url = exists ? await originUrl(clean) : null;
-  return { path, exists, remote: url === null ? null : parseRemote(url) };
+  return { path, ...(await readRemote(clean)) };
 }
