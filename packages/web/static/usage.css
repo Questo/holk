@@ -1,1 +1,128 @@
 /* The usage panel. Color tokens come from base.css. */
+#usage {
+  overflow-wrap: anywhere;
+}
+/* Level with the headline of the list beside it. */
+#usage h2 {
+  margin: 6px 0 14px;
+}
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.range button {
+  padding: 4px 0;
+}
+.range [aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: 0 3px var(--ink);
+}
+.sum {
+  margin-top: 16px;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+#usage .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* forms.css makes every summary bold; only the client name should be. */
+#usage summary {
+  font-weight: 400;
+}
+
+/* Time and cost have the same tracks on every level, so they line up. */
+#usage summary,
+#usage .leaf {
+  --figures: minmax(76px, max-content) 80px;
+  display: grid;
+  gap: 2px 8px;
+  align-items: baseline;
+  font-size: 15px;
+}
+#usage summary {
+  grid-template-columns: 10px minmax(0, 1fr) var(--figures);
+  padding: 5px 0 5px 18px;
+  list-style: none;
+  cursor: pointer;
+}
+#usage summary::-webkit-details-marker {
+  display: none;
+}
+#usage summary::before {
+  content: "+";
+  color: var(--soft);
+}
+#usage details[open] > summary::before {
+  content: "−";
+}
+/* A client row: its box hangs before the name. */
+#usage > details {
+  border-top: 1px solid var(--line);
+}
+#usage > .sum + .soft {
+  margin-bottom: 16px;
+}
+#usage > details > summary {
+  grid-template-columns: 10px 20px minmax(0, 1fr) var(--figures);
+  padding: 10px 0;
+}
+#usage > details > summary .label {
+  font-weight: 600;
+}
+#usage .box {
+  width: 20px;
+  align-self: center;
+}
+#usage details details details > summary {
+  padding-left: 36px;
+}
+.counts {
+  padding: 4px 0 6px 36px;
+  font-size: 14px;
+  color: var(--soft);
+}
+
+/* A directory: the path has a line of its own, the figures stay in the columns. */
+#usage .leaf {
+  grid-template-columns: minmax(0, 1fr) var(--figures);
+  padding: 6px 0 4px 18px;
+}
+#usage .leaf .label {
+  grid-column: 1 / -1;
+}
+#usage .leaf .label + .num {
+  grid-column: 1 / 3;
+}
+#usage select,
+#usage details > .link {
+  display: inline-block;
+  max-width: calc(100% - 18px);
+  margin: 0 0 8px 18px;
+}
+.note {
+  margin-top: 12px;
+}
+
+/* Loading: 3 blank rows. */
+#usage .blank {
+  margin-top: 16px;
+  padding: 0;
+  list-style: none;
+}
+#usage .blank li {
+  height: 44px;
+  border-top: 1px solid var(--line);
+}
+
+/* Below Sessions, the heading keeps the distance of the others. */
+@media (max-width: 1240px) {
+  #usage {
+    margin-top: 30px;
+  }
+}
