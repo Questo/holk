@@ -27,15 +27,15 @@ Facts (checked 2026-12-24):
 - `npm view`: `preact` 11.3.0 is 634 kB with no dependencies. `happy-dom` 21.0.4 is 9.2 MB
   with 7. `jsdom` 31.3.0 is 7.1 MB with 19. `@playwright/test` also needs a browser.
 
-| UI code               | New dependency | Cost                                                                                       |
-| --------------------- | -------------- | ------------------------------------------------------------------------------------------ |
-| A. Plain TypeScript   | None           | We write a small escaping helper, and we keep focus and open lists alive on redraw.        |
-| B. `preact`           | `preact`       | It handles redraws and escaping. The prototype must be rewritten as components.            |
+| UI code               | New dependency | Cost                                                                                        |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------- |
+| A. Plain TypeScript   | None           | We write a small escaping helper, and we keep focus and open lists alive on redraw.         |
+| B. `preact`           | `preact`       | It handles redraws and escaping. The prototype must be rewritten as components.             |
 | C. Prototype JS as is | None           | No types and no bundling. Global scripts in a fixed order, and one missed `esc()` is a bug. |
 
-| Assets in the package   | Cost                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| A. Files in `dist/web`  | A copy step, and a third entry in `files`.                                    |
+| Assets in the package   | Cost                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| A. Files in `dist/web`  | A copy step, and a third entry in `files`.                                     |
 | B. Inlined in `holk.js` | A code generator, and about 1.4 MB of base64 that every CLI command must load. |
 
 ## Decision
