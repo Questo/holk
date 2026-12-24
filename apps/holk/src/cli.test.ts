@@ -33,6 +33,17 @@ const fakeTray: Ctx["startTray"] = (o) => {
   };
 };
 
+// Fakes, so no test reaches the real keyring or Azure DevOps.
+const fakeKeyring: Ctx["keyring"] = {
+  get: async () => undefined,
+  set: async () => {},
+  delete: async () => {},
+};
+const fakeCreateProvider: Ctx["createProvider"] = () => ({
+  check: async () => ({ ok: true }),
+  poll: async () => ({ ok: true, events: [] }),
+});
+
 const freePort = () =>
   new Promise<number>((res) => {
     const s = createServer().listen(0, "127.0.0.1", () => {
@@ -50,6 +61,8 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   signal,
   startTray: fakeTray,
   openUrl: fakeOpenUrl,
+  keyring: fakeKeyring,
+  createProvider: fakeCreateProvider,
 });
 
 const writeConfig = (text: string) => {
@@ -160,6 +173,72 @@ describe("start", () => {
     expect(err.join("")).not.toBe("");
     ac.abort();
     await first;
+  });
+});
+
+describe("keyring and provider", () => {
+  const postToken = () =>
+    fetch(`http://127.0.0.1:${port}/api/config`, {
+      method: "POST",
+      body: JSON.stringify({
+        client: {
+          id: "c1",
+          name: "C1",
+          connections: [
+            {
+              id: "n1",
+              provider: "azure-devops",
+              organization: "org",
+              token: "s3cret",
+            },
+          ],
+        },
+      }),
+    });
+
+  it("gives the daemon the keyring and the provider factory", async () => {
+    const set = vi.fn(async () => {});
+    const createProvider = vi.fn(fakeCreateProvider);
+    const ac = new AbortController();
+    const p = run(["start"], {
+      ...ctx(ac.signal),
+      keyring: { ...fakeKeyring, set },
+      createProvider,
+    });
+    await waitUp();
+    expect((await postToken()).status).toBe(204);
+    expect(set).toHaveBeenCalledWith("n1", "s3cret");
+    await vi.waitFor(() =>
+      expect(createProvider).toHaveBeenCalledWith("org", "s3cret"),
+    );
+    ac.abort();
+    await p;
+  });
+
+  it("starts with a keyring that rejects, and a token save gives 503", async () => {
+    const reject = vi.fn(async () => {
+      throw new Error("keyring not available");
+    });
+    const ac = new AbortController();
+    const p = run(["start"], {
+      ...ctx(ac.signal),
+      keyring: { get: reject, set: reject, delete: reject },
+    });
+    await waitUp();
+    expect((await postToken()).status).toBe(503);
+    expect(reject).toHaveBeenCalled();
+    ac.abort();
+    expect(await p).toBe(0);
+  });
+
+  it("does not compile a Ctx without them", () => {
+    // tsc fails on an unused expect-error, so `pnpm build` checks this.
+    const { keyring, createProvider, ...rest } = ctx();
+    // @ts-expect-error keyring is required
+    const noKeyring: Ctx = { ...rest, createProvider };
+    // @ts-expect-error createProvider is required
+    const noProvider: Ctx = { ...rest, keyring };
+    expect([noKeyring, noProvider]).toHaveLength(2);
   });
 });
 
