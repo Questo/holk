@@ -14,6 +14,12 @@ let port: number;
 let trayStarts: Parameters<Ctx["startTray"]>[0][];
 let trayStops: number;
 let statusAtTrayStart: Promise<number> | undefined;
+let opened: Parameters<Ctx["openUrl"]>[];
+
+// A fake, so no test opens a real browser.
+const fakeOpenUrl: Ctx["openUrl"] = (...args) => {
+  opened.push(args);
+};
 
 // A fake, so no test reaches the session bus or shows an icon.
 const fakeTray: Ctx["startTray"] = (o) => {
@@ -43,6 +49,7 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   err: (s) => err.push(s),
   signal,
   startTray: fakeTray,
+  openUrl: fakeOpenUrl,
 });
 
 const writeConfig = (text: string) => {
@@ -71,6 +78,7 @@ beforeEach(async () => {
   err = [];
   trayStarts = [];
   trayStops = 0;
+  opened = [];
   statusAtTrayStart = undefined;
   port = await freePort();
   writeConfig(JSON.stringify({ port }));
@@ -196,18 +204,50 @@ describe("tray", () => {
     await p;
   });
 
-  it("has a Quit item", async () => {
+  it("has Open dashboard first, then Quit", async () => {
     const ac = new AbortController();
     const p = run(["start"], ctx(ac.signal));
     await waitUp();
-    expect(trayStarts[0]?.items?.map((i) => i.label)).toEqual(["Quit"]);
+    expect(trayStarts[0]?.items?.map((i) => i.label)).toEqual([
+      "Open dashboard",
+      "Quit",
+    ]);
     ac.abort();
     await p;
   });
 
-  const quit = () => trayStarts[0]?.items?.[0]?.onClick();
+  const click = (label: string) =>
+    trayStarts[0]?.items?.find((i) => i.label === label)?.onClick();
+  const quit = () => click("Quit");
   const exitCode = (p: Promise<number>) =>
     Promise.race([p, new Promise((r) => setTimeout(r, 1000, "still running"))]);
+
+  it("Open dashboard opens the port the daemon listens on", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], ctx(ac.signal));
+    await waitUp();
+    click("Open dashboard");
+    // freePort() gives a port that is not the default
+    expect(opened.map((o) => o[0])).toEqual([`http://127.0.0.1:${port}/`]);
+    ac.abort();
+    await p;
+  });
+
+  it("warns on stderr and keeps running when the browser fails", async () => {
+    const ac = new AbortController();
+    const p = run(["start"], {
+      ...ctx(ac.signal),
+      // Like the real openUrl: it warns and never throws.
+      openUrl: (_url, warn) => warn("open url: xdg-open: ENOENT"),
+    });
+    await waitUp();
+    click("Open dashboard");
+    expect(err.join("")).toBe("open url: xdg-open: ENOENT\n");
+    const res = await fetch(`http://127.0.0.1:${port}/api/status`);
+    expect(res.status).toBe(200);
+    ac.abort();
+    await p;
+  });
 
   it("Quit stops the server and the icon, then exits 0", async () => {
     const ac = new AbortController();

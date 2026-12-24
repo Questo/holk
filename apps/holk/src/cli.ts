@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, startDaemon } from "@holk/daemon";
-import type { startTray } from "@holk/os";
+import type { openUrl, startTray } from "@holk/os";
 
 export type Ctx = {
   configDir: string;
@@ -13,6 +13,8 @@ export type Ctx = {
   signal?: AbortSignal;
   /** Required, so that a test cannot fall back to the real tray. */
   startTray: typeof startTray;
+  /** Required, so that a test cannot open a real browser. */
+  openUrl: typeof openUrl;
 };
 
 const USAGE = "Usage: holk <start|stop|status>\n";
@@ -26,9 +28,14 @@ async function start(c: Ctx, configPath: string): Promise<number> {
   });
   c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
   const close = () => void daemon.close();
+  const warn = (m: string) => c.err(`${m}\n`);
+  const url = `http://127.0.0.1:${daemon.port}/`;
   const stopTray = c.startTray({
-    warn: (m) => c.err(`${m}\n`),
-    items: [{ label: "Quit", onClick: close }],
+    warn,
+    items: [
+      { label: "Open dashboard", onClick: () => c.openUrl(url, warn) },
+      { label: "Quit", onClick: close },
+    ],
   });
   if (c.signal?.aborted) close();
   c.signal?.addEventListener("abort", close, { once: true });
