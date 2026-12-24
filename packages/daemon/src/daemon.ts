@@ -11,6 +11,7 @@ import { deleteEntry, saveConfig } from "./save.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
 import { createTokenChecker, type Keyring } from "./tokens.js";
+import { readWebFiles } from "./web-files.js";
 
 export type DaemonOptions = {
   configPath: string;
@@ -25,6 +26,8 @@ export type DaemonOptions = {
   keyring?: Keyring;
   /** Without one, saved tokens stay `unchecked`. */
   createProvider?: CreateProvider;
+  /** The built web app. Without one, `/` shows a placeholder page. */
+  webDir?: string;
 };
 export type Daemon = {
   port: number;
@@ -36,6 +39,8 @@ export type Daemon = {
 export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
   let config = loadConfig(o.configPath);
   const log = createLogger(config.logLevel, o.logWrite);
+  // Before the store opens, so a bad folder leaves nothing to close.
+  const webFiles = o.webDir === undefined ? undefined : readWebFiles(o.webDir);
   const store = openStore(o.dbPath);
   let server: Awaited<ReturnType<typeof startServer>>;
   let stop: () => Promise<void> = async () => {};
@@ -101,6 +106,7 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
       version: o.version,
       log,
       store,
+      webFiles,
       getConfig: () => config,
       // Empty at start, so every connection is `unchecked`.
       tokenStates: checker.states,
