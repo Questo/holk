@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Holk</title>
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="rows.css" />
+    <link rel="stylesheet" href="forms.css" />
+    <link rel="stylesheet" href="guide.css" />
+    <link rel="stylesheet" href="dashboard.css" />
+    <link rel="stylesheet" href="needs.css" />
+    <link rel="stylesheet" href="sessions.css" />
+    <link rel="stylesheet" href="usage.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="logo" href="/" aria-label="Holk">h<span></span>lk</a>
+      <nav aria-label="Main">
+        <a href="index.html" aria-current="page">Dashboard</a>
+        <a href="clients.html">Clients &amp; projects</a>
+      </nav>
+    </header>
+    <section id="guide" class="guide" aria-label="Pellet, your guide">
+      <div id="box" aria-hidden="true"></div>
+      <div class="bubble" hidden>
+        <p id="say" role="status"></p>
+        <div id="answers" class="answers"></div>
+      </div>
+    </section>
+    <div id="banner"></div>
+    <main id="work">
+      <!-- Loading. The first draw replaces it. -->
+      <div id="needs">
+        <h1>Looking...</h1>
+        <ul class="rows" aria-hidden="true">
+          <li class="blank"></li>
+          <li class="blank"></li>
+          <li class="blank"></li>
+        </ul>
+      </div>
+      <div id="sessions">
+        <h2>Sessions</h2>
+        <ul class="rows" aria-hidden="true">
+          <li class="line blank"></li>
+          <li class="line blank"></li>
+          <li class="line blank"></li>
+        </ul>
+      </div>
+    </main>
+    <aside id="usage">
+      <h2>Usage</h2>
+      <ul class="blank" aria-hidden="true">
+        <li></li>
+        <li></li>
+        <li></li>
+      </ul>
+    </aside>
+    <footer id="foot"></footer>
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>
