@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Config, Session } from "./api.js";
+import type { Config, NewsItem, Session } from "./api.js";
 import type { Dash } from "./dashboard-model.js";
 import { dashboardSay } from "./dashboard-say.js";
+import { guideView } from "./guide.js";
 
 const MIN = 60_000;
 const now = 100 * MIN;
@@ -201,21 +202,9 @@ describe("with no row", () => {
     expect(dashboardSay(dash(more)).words).toBe("");
   });
 
-  it("says nothing yet about a news item", () => {
-    const item = {
-      id: "n1",
-      kind: "pr.comment" as const,
-      time: 0,
-      title: "Fix",
-      author: "Ann",
-      url: "https://dev.azure.com/o",
-      repo: "o/p/r",
-      clientId: "a",
-      projectId: "p1",
-      read: false,
-    };
-    const say = dashboardSay(dash({ sessions: [], news: [item] }));
-    expect([say.words, say.actions.text]).toEqual(["", ""]);
+  it("does not say nothing needs you when news failed", () => {
+    const say = dashboardSay(dash({ sessions: [], newsError: "boom" }));
+    expect(say.words).toBe("");
   });
 
   it("talks about the first waiting row when the picked one is gone", () => {
@@ -244,6 +233,90 @@ describe("review findings", () => {
   ])("paints done from the picked row %j", (picked, color) => {
     const done = { directory: "/w/s1", project: "Shop", pulls: true };
     expect(dashboardSay(dash({ done, picked })).color).toBe(color);
+  });
+});
+
+const item = (more: Partial<NewsItem> = {}): NewsItem => ({
+  id: "n1",
+  kind: "pr.comment",
+  time: 0,
+  title: "Fix",
+  author: "Ann",
+  url: "https://dev.azure.com/o",
+  repo: "o/p/r",
+  clientId: "a",
+  projectId: "p1",
+  read: false,
+  ...more,
+});
+
+const about = (more: Partial<NewsItem>, rest: Partial<Dash> = {}) =>
+  dashboardSay(
+    dash({ sessions: [], news: [item(more)], picked: "n1", ...rest }),
+  );
+
+const open = (read = ' data-read="n1"') =>
+  `<a class="button" href="https://dev.azure.com/o" target="_blank" rel="noopener noreferrer"${read}>Open pull request</a>`;
+const mark = (off = "") =>
+  `<button type="button" class="button plain" data-act="read" data-read="n1"${off}>Mark read</button>`;
+
+describe("about a pull request item", () => {
+  it.each<[Partial<NewsItem>, string]>([
+    [{ kind: "pr.review_requested" }, "Ann wants your review of “Fix”."],
+    [{}, "Ann commented on “Fix”."],
+    [{ kind: "pr.reply" }, "Ann replied to you on “Fix”."],
+    [{ kind: "pr.mention" }, "Ann mentioned you in “Fix”."],
+    [{ kind: "pr.vote", vote: "approved" }, "Ann approved “Fix”."],
+    [{ kind: "pr.vote", vote: "rejected" }, "Ann rejected “Fix”."],
+  ])("says %j", (more, words) => {
+    expect(about(more).words).toBe(words);
+  });
+
+  it.each<[Partial<NewsItem>, string]>([
+    [{ kind: "pr.vote", vote: "approved" }, "happy"],
+    [{ kind: "pr.vote", vote: "approved", read: true }, "happy"],
+    [{ kind: "pr.vote", vote: "rejected" }, "tilt"],
+    [{}, "tilt"],
+    [{ read: true }, "calm"],
+  ])("poses for %j in the project color", (more, pose) => {
+    expect(about({ ...more, projectId: "p2" })).toMatchObject({
+      pose,
+      color: "Blue",
+    });
+  });
+
+  it("offers to open and to mark an unread item", () => {
+    expect(about({}).actions.text).toBe(`${open()}${mark()}`);
+  });
+
+  it("offers only to open a read item", () => {
+    expect(about({ read: true }).actions.text).toBe(open(""));
+  });
+
+  it("makes no link from an unsafe URL", () => {
+    const url = "javascript:alert(1)";
+    expect(about({ url }).actions.text).toBe(mark());
+  });
+
+  it("disables only Mark read when offline", () => {
+    const say = about({}, { online: false });
+    expect(say.actions.text).toBe(`${open()}${mark(" disabled")}`);
+  });
+
+  it("counts and steps through the whole queue", () => {
+    const sessions = [session("s1")];
+    const say = about({}, { sessions });
+    expect(say.count).toBe(2);
+    expect(say.actions.text).toContain('data-pick="s1">Next 2 of 2<');
+    const first = about({}, { sessions, picked: null });
+    expect(first.actions.text).toContain('data-pick="n1">Next 1 of 2<');
+  });
+
+  it("shows a title and an author as text", () => {
+    const say = about({ title: '<b>"&', author: "<i>" });
+    expect(guideView(say, config).words.text).toBe(
+      "&#60;i&#62; commented on “&#60;b&#62;&#34;&#38;”.",
+    );
   });
 });
 

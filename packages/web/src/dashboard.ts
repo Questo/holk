@@ -4,8 +4,10 @@ import {
   ApiError,
   assignPath,
   getConfig,
+  getNews,
   getSessions,
   getUsage,
+  markRead,
   saveConfig,
 } from "./api.js";
 import {
@@ -13,9 +15,10 @@ import {
   type Dash,
   type Days,
   isNews,
+  nextRow,
   parseDays,
+  queue,
   rangeStart,
-  waiting,
 } from "./dashboard-model.js";
 import { dashboardSay } from "./dashboard-say.js";
 import { fresh, put } from "./dom.js";
@@ -55,6 +58,7 @@ const dash: Dash = {
 let readAt = 0; // When the sessions on the page were read.
 let saveError = "";
 let saves = 0;
+let returned = false; // The tab was shown again: the next read may move the bubble.
 let reading: Promise<void> | null = null;
 let readingUsage = false;
 let copyFor: string | undefined; // The row whose path was copied.
@@ -145,7 +149,7 @@ function draw(): void {
   drawGuide();
   put($("foot"), footView(dash.config));
   document.body.classList.toggle("noowl", dash.config?.mascot === false);
-  const n = waiting(dash.sessions ?? []).length;
+  const n = queue(dash).length;
   document.title = n ? `(${n}) Holk` : "Holk";
   status();
 }
@@ -163,17 +167,25 @@ function read(): Promise<void> {
 
 async function readNow(): Promise<void> {
   const savesBefore = saves;
-  const [config, sessions] = await Promise.allSettled([
+  const [config, sessions, news] = await Promise.allSettled([
     getConfig(),
     getSessions(Date.now() - 86_400_000),
+    getNews(),
   ]);
-  const errors = [config, sessions].flatMap((r) =>
+  const errors = [config, sessions, news].flatMap((r) =>
     r.status === "rejected" ? [r.reason] : [],
   );
   const bug = errors.find((err) => !(err instanceof ApiError));
   if (bug) throw bug;
   dash.online = !errors.some((err: ApiError) => err.status === 0);
-  // A read that was on its way during a save has the old value.
+  // New data must not swap the row in the bubble. `done` has picked its own.
+  if (!returned && !dash.done) dash.picked = bubbleRow(dash)?.id ?? null;
+  returned = false;
+  // A read that was on its way during a save or a mark has the old value.
+  if (news.status === "fulfilled" && saves === savesBefore) {
+    dash.news = news.value.items;
+    dash.failedRepos = news.value.failedRepos;
+  }
   if (config.status === "fulfilled" && saves === savesBefore)
     dash.config = config.value;
   if (sessions.status === "fulfilled") {
@@ -183,6 +195,7 @@ async function readNow(): Promise<void> {
   if (dash.online) {
     dash.sessionsError =
       sessions.status === "rejected" ? text(sessions.reason) : "";
+    dash.newsError = news.status === "rejected" ? text(news.reason) : "";
     // The config has no section of its own, so the banner says it.
     configError =
       config.status === "rejected"
@@ -288,6 +301,26 @@ async function assign(select: HTMLSelectElement): Promise<void> {
   draw();
 }
 
+async function markItem(id: string): Promise<void> {
+  if (!dash.news.some((n) => n.id === id && !n.read)) return;
+  // Before the item is read: after that it is not in the queue.
+  const next = nextRow(queue(dash), id);
+  saveError = "";
+  try {
+    await markRead(id);
+    saves++; // A read on its way has it unread.
+    if (bubbleRow(dash)?.id === id) {
+      dash.picked = next?.id ?? null;
+      dash.done = null;
+    }
+    dash.news = dash.news.map((n) => (n.id === id ? { ...n, read: true } : n));
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    saveError = `Could not mark as read: ${err.message}`;
+  }
+  draw();
+}
+
 function poll(): void {
   void read();
   void readUsage();
@@ -319,6 +352,9 @@ document.addEventListener("change", (event) => {
 document.addEventListener("click", (event) => {
   const target = event.target as Element;
   const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
+  // A title link still opens: nothing is prevented or redrawn before the reply.
+  const read = target.closest<HTMLElement>("[data-read]")?.dataset.read;
+  if (read !== undefined) return void markItem(read);
   if (act === "copy") return void copyPath();
   if (act?.startsWith("days:")) return setDays(parseDays(act.slice(5)));
   const picked =
@@ -336,6 +372,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   dash.picked = null;
   dash.done = null;
+  returned = true;
   draw();
   poll();
 });
