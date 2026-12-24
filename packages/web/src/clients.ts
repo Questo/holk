@@ -1,10 +1,11 @@
-// The entry of clients.html. The only module that may touch `document`.
+// The entry of clients.html. Only entries and `dom.ts` may touch `document`.
 
 import { ApiError, getConfig, getSessions, saveConfig } from "./api.js";
 import { clientForm } from "./client-form.js";
+import { fresh, put, quoted, setPaint } from "./dom.js";
 import { folderStep } from "./folder-step.js";
 import { footView, guideView } from "./guide.js";
-import { type Html, html } from "./html.js";
+import { html } from "./html.js";
 import { listView } from "./list.js";
 import { listSay } from "./list-say.js";
 import { projectForm } from "./project-form.js";
@@ -52,69 +53,9 @@ let pending = 0;
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const work = $("work");
-const quoted = (attr: string, value: string) =>
-  `[${attr}="${CSS.escape(value)}"]`;
 const text = (err: unknown) => (err instanceof Error ? err.message : `${err}`);
 
 // ---- DOM
-
-const drawn = new Map<Element, string>();
-
-function setPaint(box: Element): void {
-  for (const el of box.querySelectorAll<SVGElement>("[data-paint]"))
-    el.style.setProperty("--paint", el.dataset.paint ?? "");
-}
-
-/** Finds the focused element again after a redraw. */
-function selectorsOf(el: HTMLElement): string[] {
-  const name = el.getAttribute("name");
-  const { act, pick } = el.dataset;
-  const href = el.getAttribute("href");
-  if (name && el instanceof HTMLInputElement && el.type === "radio")
-    return [quoted("name", name) + quoted("value", el.value)];
-  if (name) return [quoted("name", name)];
-  if (act) return [quoted("data-act", act)];
-  // "Next" picks another row each time.
-  if (pick) return [quoted("data-pick", pick), "[data-pick]"];
-  if (href) return [quoted("href", href)];
-  return el.tagName === "SUMMARY" ? ["summary"] : [];
-}
-
-/** Writes HTML if it changed. Keeps focus, typed passwords and open details. */
-function put(box: HTMLElement, content: Html): void {
-  if (drawn.get(box) === content.text) return;
-  const passwords = [
-    ...box.querySelectorAll<HTMLInputElement>("input[type=password]"),
-  ].map((input) => [input.name, input.value] as const);
-  const open = [...box.querySelectorAll("details")].map((d) => d.open);
-  const active = document.activeElement;
-  const focused =
-    active instanceof HTMLElement && box.contains(active)
-      ? selectorsOf(active)
-      : [];
-
-  box.innerHTML = content.text;
-  drawn.set(box, content.text);
-  setPaint(box);
-
-  for (const [name, value] of passwords) {
-    const input = box.querySelector<HTMLInputElement>(quoted("name", name));
-    if (input) input.value = value;
-  }
-  box.querySelectorAll("details").forEach((d, i) => {
-    if (open[i]) d.open = true;
-  });
-  focused
-    .map((selector) => box.querySelector<HTMLElement>(selector))
-    .find((el) => el !== null)
-    ?.focus({ preventScroll: true }); // A poll redraw must not scroll.
-}
-
-/** A new screen keeps nothing from the old one. */
-function fresh(): void {
-  work.replaceChildren();
-  drawn.delete(work);
-}
 
 /** The banner, and no actions while the daemon is away. */
 function status(): void {
@@ -244,7 +185,7 @@ async function refresh(all: boolean): Promise<void> {
 function showList(from: string | null): void {
   const left = screen.name !== "list";
   screen = { name: "list" };
-  if (left) fresh();
+  if (left) fresh(work); // A new screen keeps nothing from the old one.
   draw();
   if (!left) return;
   if (!focusRow(from) && !focusRow(state?.picked ?? null))
@@ -273,7 +214,7 @@ async function navigate(): Promise<void> {
     return showList(null);
   }
   screen = { name: "form", form, s: step.state, busy: false };
-  fresh();
+  fresh(work);
   window.scrollTo(0, 0);
   await apply(step, true);
 }
