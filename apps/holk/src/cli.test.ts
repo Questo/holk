@@ -99,7 +99,13 @@ const fakeInstall = {
   distDir: "/nonexistent/holk/dist",
   env: {},
   ask: never,
-  autostart: { planUnit: never, installUnit: never, startUnit: never },
+  autostart: {
+    planUnit: never,
+    installUnit: never,
+    startUnit: never,
+    findUnit: never,
+    removeUnit: never,
+  },
 };
 
 const writeConfig = (text: string) => {
