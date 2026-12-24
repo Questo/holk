@@ -1,10 +1,21 @@
 import { copyFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { HolkEvent } from "@holk/shared";
+import { type HolkEvent, KINDS, type Kind, type Payloads } from "@holk/shared";
 
 export type SessionFact = {
   lastHook: { kind: string; time: number } | null;
   lastTime: number;
+};
+
+type PrKind = Extract<Kind, `pr.${string}`>;
+
+export type NewsRow = {
+  id: string;
+  kind: PrKind;
+  time: number;
+  repo: string | null;
+  payload: Payloads[PrKind];
+  read: boolean;
 };
 
 export type Store = {
@@ -21,6 +32,8 @@ export type Store = {
   hooks(fromMs: number, toMs: number): HolkEvent[];
   sessionFacts(ids: string[]): Map<string, SessionFact>;
   sessionsInRange(fromMs: number, toMs: number): string[];
+  news(unreadFrom: number, readFrom: number): NewsRow[];
+  markRead(id: string): void;
   pragma(name: string): unknown;
   close(): void;
 };
@@ -41,6 +54,7 @@ export const MIGRATIONS = [
   CREATE TABLE log_files (path TEXT PRIMARY KEY, offset INTEGER NOT NULL);
   CREATE TABLE path_roots (path TEXT PRIMARY KEY, root TEXT NOT NULL)`,
   "CREATE INDEX events_kind_item_time ON events (kind, item_id, time)",
+  "CREATE TABLE read_events (event_id INTEGER PRIMARY KEY)",
 ];
 
 const HOOKS = [
@@ -51,6 +65,7 @@ const HOOKS = [
   "session.waiting",
 ];
 const SESSION_KINDS = [...HOOKS, "session.message"];
+const PR_KINDS = KINDS.filter((k) => k.startsWith("pr."));
 const marks = (a: unknown[]) => a.map(() => "?").join(",");
 const SELECT =
   "SELECT time, kind, item_id, path, repo, branch, dedup_key, payload FROM events";
@@ -276,6 +291,39 @@ export function openStore(
           )
           .all(...SESSION_KINDS, from, to) as { item_id: string }[]
       ).map((r) => r.item_id),
+    news: (unreadFrom, readFrom) =>
+      db
+        .prepare(
+          `SELECT * FROM (
+             SELECT id, kind, time, repo, payload,
+               EXISTS (SELECT 1 FROM read_events r WHERE r.event_id = e.id)
+               OR (kind = 'pr.review_requested' AND EXISTS (
+                 SELECT 1 FROM events c WHERE c.kind = 'pr.closed'
+                   AND c.item_id = e.item_id AND c.repo = e.repo
+               )) AS read
+             FROM events e
+             WHERE kind IN (${marks(PR_KINDS)}) AND time >= ?
+               AND json_type(payload, '$.forMe') = 'true'
+           ) WHERE time >= CASE WHEN read THEN ? ELSE ? END
+           ORDER BY time DESC, id DESC`,
+        )
+        .all(...PR_KINDS, Math.min(unreadFrom, readFrom), readFrom, unreadFrom)
+        .map(
+          (r) =>
+            ({
+              ...r,
+              id: String(r.id),
+              payload: JSON.parse(r.payload as string),
+              read: r.read === 1,
+            }) as NewsRow,
+        ),
+    markRead(id) {
+      // The CAST keeps "1.0" or " 1" from matching id 1 by type affinity.
+      db.prepare(
+        `INSERT OR IGNORE INTO read_events
+         SELECT id FROM events WHERE id = ?1 AND CAST(id AS TEXT) = ?1 AND kind GLOB 'pr.*'`,
+      ).run(id);
+    },
     pragma: get,
     close: () => db.close(),
   };

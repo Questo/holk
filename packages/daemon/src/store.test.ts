@@ -126,13 +126,13 @@ describe("migration 2", () => {
     const store = openStore(path);
     expect(store.count()).toEqual(1);
     store.close();
-    expect(pragma(path, "user_version")).toEqual(3);
+    expect(pragma(path, "user_version")).toEqual(4);
     expect(pragma(`${path}.bak`, "user_version")).toEqual(1);
   });
 });
 
 describe("migration 3", () => {
-  it("creates an index on (kind, item_id, time) and sets user_version 3", () => {
+  it("creates an index on (kind, item_id, time)", () => {
     const path = newPath();
     openStore(path).close();
     const db = raw(path);
@@ -143,7 +143,7 @@ describe("migration 3", () => {
     expect(rows.map((r) => r.sql).join()).toMatch(
       /\(\s*kind\s*,\s*item_id\s*,\s*time\s*\)/,
     );
-    expect(pragma(path, "user_version")).toEqual(3);
+    expect(pragma(path, "user_version")).toEqual(4);
   });
 
   it("migrates a version 2 database, keeps events and writes a backup", () => {
@@ -154,8 +154,145 @@ describe("migration 3", () => {
     const store = openStore(path);
     expect(store.count()).toEqual(1);
     store.close();
-    expect(pragma(path, "user_version")).toEqual(3);
+    expect(pragma(path, "user_version")).toEqual(4);
     expect(pragma(`${path}.bak`, "user_version")).toEqual(2);
+  });
+});
+
+describe("migration 4", () => {
+  it("adds read_events to a version 3 database, keeps events and writes a backup", () => {
+    const path = newPath();
+    const v3 = openStore(path, MIGRATIONS.slice(0, 3));
+    v3.append(ev("k1"));
+    v3.close();
+    const store = openStore(path);
+    expect(store.count()).toEqual(1);
+    store.close();
+    const db = raw(path);
+    const cols = db.prepare("PRAGMA table_info(read_events)").all();
+    db.close();
+    expect(cols).toEqual([
+      expect.objectContaining({ name: "event_id", pk: 1 }),
+    ]);
+    expect(pragma(path, "user_version")).toEqual(4);
+    expect(pragma(`${path}.bak`, "user_version")).toEqual(3);
+  });
+});
+
+const prEvent = (
+  kind: HolkEvent["kind"],
+  time: number,
+  { itemId = "1", repo = "o/p/r", forMe = true } = {},
+) =>
+  ({
+    ...ev(null, time),
+    kind,
+    itemId,
+    repo,
+    payload: { forMe, title: "t" },
+  }) as unknown as HolkEvent;
+
+describe("news", () => {
+  it("returns pr.* events for me, newest first, as rows", () => {
+    const store = openStore(newPath());
+    store.appendAll([
+      prEvent("pr.comment", 10),
+      prEvent("pr.vote", 30),
+      prEvent("pr.mention", 20),
+      prEvent("pr.comment", 40, { forMe: false }),
+      { ...ev(null, 50), payload: { forMe: true } } as unknown as HolkEvent,
+    ]);
+    const rows = store.news(0, 0);
+    expect(rows.map((r) => r.time)).toEqual([30, 20, 10]);
+    expect(rows[0]).toEqual({
+      id: "2",
+      kind: "pr.vote",
+      time: 30,
+      repo: "o/p/r",
+      payload: { forMe: true, title: "t" },
+      read: false,
+    });
+    store.close();
+  });
+
+  it("returns unread rows from unreadFrom, inclusive", () => {
+    const store = openStore(newPath());
+    store.appendAll([prEvent("pr.comment", 9), prEvent("pr.comment", 10)]);
+    expect(store.news(10, 0).map((r) => r.time)).toEqual([10]);
+    store.close();
+  });
+
+  it("counts a review request on a closed pull request as read", () => {
+    const store = openStore(newPath());
+    store.appendAll([
+      prEvent("pr.review_requested", 10, { itemId: "1" }),
+      prEvent("pr.closed", 11, { itemId: "1", forMe: false }),
+      prEvent("pr.review_requested", 20, { itemId: "2" }),
+      prEvent("pr.closed", 21, {
+        itemId: "2",
+        repo: "o/p/other",
+        forMe: false,
+      }),
+      prEvent("pr.closed", 22, { itemId: "3", forMe: false }),
+      prEvent("pr.comment", 30, { itemId: "1" }),
+    ]);
+    expect(store.news(0, 0).map((r) => [r.time, r.read])).toEqual([
+      [30, false],
+      [20, false],
+      [10, true],
+    ]);
+    store.close();
+  });
+
+  it("returns read rows from readFrom, inclusive, whatever unreadFrom is", () => {
+    const store = openStore(newPath());
+    store.appendAll([
+      prEvent("pr.review_requested", 9, { itemId: "1" }),
+      prEvent("pr.review_requested", 10, { itemId: "2" }),
+      prEvent("pr.closed", 11, { itemId: "1", forMe: false }),
+      prEvent("pr.closed", 11, { itemId: "2", forMe: false }),
+    ]);
+    expect(store.news(0, 10).map((r) => r.time)).toEqual([10]);
+    expect(store.news(100, 10).map((r) => r.time)).toEqual([10]);
+    store.close();
+  });
+});
+
+describe("markRead", () => {
+  const readRows = (path: string) => {
+    const db = raw(path);
+    const rows = db.prepare("SELECT * FROM read_events").all();
+    db.close();
+    return rows;
+  };
+
+  it("marks the row read and leaves events unchanged", () => {
+    const path = newPath();
+    const store = openStore(path);
+    store.append(prEvent("pr.comment", 10));
+    const events = () => {
+      const db = raw(path);
+      const rows = db.prepare("SELECT * FROM events").all();
+      db.close();
+      return rows;
+    };
+    const before = events();
+    store.markRead("1");
+    expect(store.news(0, 0).map((r) => r.read)).toEqual([true]);
+    expect(store.news(0, 11)).toEqual([]);
+    expect(events()).toEqual(before);
+    store.close();
+  });
+
+  it("ignores a second call and unknown or non-numeric ids", () => {
+    const path = newPath();
+    const store = openStore(path);
+    store.append(prEvent("pr.comment", 10));
+    store.append(ev(null));
+    for (const id of ["1", "1", "2", "99", "abc", "", "1.0", " 1", "1e0"])
+      expect(() => store.markRead(id)).not.toThrow();
+    expect(readRows(path)).toEqual([{ event_id: 1 }]);
+    store.close();
   });
 });
 
