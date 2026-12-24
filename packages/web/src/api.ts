@@ -1,5 +1,7 @@
 // The API types that web reads (ADR 0008). The daemon owns the contract (SPEC 5).
 
+import type { Kind } from "@holk/shared";
+
 export type TokenState = "missing" | "unchecked" | "ok" | "refused";
 
 export type Connection = {
@@ -107,6 +109,26 @@ export type AssignReply = {
   remote: Remote | null;
 };
 
+export type NewsItem = {
+  id: string;
+  kind: Kind;
+  time: number;
+  title: string;
+  author: string;
+  url: string;
+  repo: string;
+  clientId: string;
+  projectId: string;
+  read: boolean;
+  /** For a vote only. */
+  vote?: "approved" | "rejected";
+};
+
+export type News = {
+  items: NewsItem[];
+  failedRepos: string[];
+};
+
 export class ApiError extends Error {
   /** 0 when the daemon did not answer. */
   constructor(
@@ -158,6 +180,12 @@ export async function getUsage(
 ): Promise<UsageRow[]> {
   const body = await send(`/api/usage?from=${from}&groupBy=${groupBy}`);
   return (body as { rows: UsageRow[] }).rows;
+}
+
+export const getNews = () => send("/api/news") as Promise<News>;
+
+export async function markRead(id: string): Promise<void> {
+  await post("/api/read", { id });
 }
 
 export const assignPath = (path: string, projectId: string) =>

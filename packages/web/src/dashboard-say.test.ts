@@ -38,6 +38,9 @@ const config: Config = {
 const loose = { clientId: null, projectId: null };
 
 const dash = (more: Partial<Dash> = {}): Dash => ({
+  news: [],
+  newsError: "",
+  failedRepos: [],
   now,
   online: true,
   config,
@@ -196,6 +199,23 @@ describe("with no row", () => {
     { sessions: [], config: null },
   ])("says nothing it does not know: %j", (more) => {
     expect(dashboardSay(dash(more)).words).toBe("");
+  });
+
+  it("says nothing yet about a news item", () => {
+    const item = {
+      id: "n1",
+      kind: "pr.comment" as const,
+      time: 0,
+      title: "Fix",
+      author: "Ann",
+      url: "https://dev.azure.com/o",
+      repo: "o/p/r",
+      clientId: "a",
+      projectId: "p1",
+      read: false,
+    };
+    const say = dashboardSay(dash({ sessions: [], news: [item] }));
+    expect([say.words, say.actions.text]).toEqual(["", ""]);
   });
 
   it("talks about the first waiting row when the picked one is gone", () => {

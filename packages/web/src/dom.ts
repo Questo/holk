@@ -15,11 +15,18 @@ export function setPaint(box: Element): void {
 /** Finds the focused element again after a redraw. */
 function selectorsOf(el: HTMLElement): string[] {
   const name = el.getAttribute("name");
-  const { act, pick } = el.dataset;
+  const { act, pick, read } = el.dataset;
   const href = el.getAttribute("href");
   if (name && el instanceof HTMLInputElement && el.type === "radio")
     return [quoted("name", name) + quoted("value", el.value)];
   if (name) return [quoted("name", name)];
+  // Many rows have a "Mark read", so the item comes before the act.
+  if (read) {
+    // A title link loses `data-read` once read, so its `href` is tried too.
+    const own =
+      quoted("data-read", read) + (act ? quoted("data-act", act) : "");
+    return href ? [own, quoted("href", href)] : [own];
+  }
   if (act) return [quoted("data-act", act)];
   // "Next" picks another row each time.
   if (pick) return [quoted("data-pick", pick), "[data-pick]"];
