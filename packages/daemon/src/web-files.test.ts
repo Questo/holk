@@ -115,7 +115,26 @@ describe("web files", () => {
     expect(res.headers["content-type"]).toBe(type);
   });
 
-  it("redirects / to /clients.html", async () => {
+  it("serves index.html on /", async () => {
+    const port = await start(
+      webFolder({ "index.html": "dash", "clients.html": "x" }),
+    );
+    const res = await get(port, "/?a=1");
+    expect(res.status).toBe(200);
+    expect(res.body).toBe("dash");
+    expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
+  });
+
+  it.each([
+    ["a POST", "POST", {}, 405],
+    ["a foreign Host", "GET", { Host: "evil.com" }, 403],
+    ["a foreign Origin", "GET", { Origin: "http://evil.com" }, 403],
+  ])("refuses %s on / with index.html", async (_, method, headers, status) => {
+    const port = await start(webFolder({ "index.html": "dash" }));
+    expect((await get(port, "/", method, headers)).status).toBe(status);
+  });
+
+  it("redirects / to /clients.html without index.html", async () => {
     const port = await start(webFolder({ "clients.html": "x" }));
     const res = await get(port, "/");
     expect(res.status).toBe(302);
