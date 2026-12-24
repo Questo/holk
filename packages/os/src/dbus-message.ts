@@ -17,6 +17,10 @@ export type Variant = { signature: string; value: unknown };
 
 export class DbusError extends Error {
   override name = "DbusError";
+  // Set if the stream can skip the bad message. The header, if it decoded.
+  size?: number;
+  headerSize?: number;
+  header?: DbusMessage;
 }
 
 // Header field code is the index plus 1.
@@ -224,42 +228,53 @@ export function decodeMessage(buffer: Buffer): Decoded {
   const uint32 = (at: number) =>
     little ? buffer.readUInt32LE(at) : buffer.readUInt32BE(at);
   const fieldsLength = uint32(12);
-  const size = Math.ceil((16 + fieldsLength) / 8) * 8 + uint32(4);
-  // Checked before "need more", or a bad length makes the caller buffer forever.
-  if (size > MAX_MESSAGE) {
-    throw new DbusError("message too long");
+  const headerSize = Math.ceil((16 + fieldsLength) / 8) * 8;
+  const size = headerSize + uint32(4);
+  // The specification's limit. Beyond it the lengths cannot be trusted.
+  if (size > 2 ** 27 || headerSize > MAX_MESSAGE) {
+    throw new DbusError("bad message length");
   }
-  if (buffer.length < size) return "need more";
+  // Checked before "need more", or the caller buffers the whole message.
+  const tooLong = size > MAX_MESSAGE;
+  if (!tooLong && buffer.length < size) return "need more";
   const bytes = buffer.subarray(0, size);
   const reader = { bytes, at: 0, little, depth: 0, containers: 0 };
-  const header = readAll(reader, HEADER);
-  const [, type, flags, version, , serial, fields] = header as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    [number, Variant][],
-  ];
-  if (type === 0 || version !== 1) {
-    throw new DbusError("bad message type or protocol version");
-  }
-  skipPad(reader, 8);
-  const message: DbusMessage = { type, flags, serial, body: [] };
-  for (const [code, { signature, value }] of fields) {
-    const field = FIELDS[code - 1];
-    if (!field) continue;
-    if (signature !== field[1]) {
-      throw new DbusError(`header field ${field[0]} has a wrong type`);
+  let decodedHeader: DbusMessage | undefined;
+  try {
+    const header = readAll(reader, HEADER);
+    const [, type, flags, version, , serial, fields] = header as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      [number, Variant][],
+    ];
+    if (type === 0 || version !== 1) {
+      throw new DbusError("bad message type or protocol version");
     }
-    Object.assign(message, { [field[0]]: value });
+    skipPad(reader, 8);
+    const message: DbusMessage = { type, flags, serial, body: [] };
+    for (const [code, { signature, value }] of fields) {
+      const field = FIELDS[code - 1];
+      if (!field) continue;
+      if (signature !== field[1]) {
+        throw new DbusError(`header field ${field[0]} has a wrong type`);
+      }
+      Object.assign(message, { [field[0]]: value });
+    }
+    decodedHeader = message;
+    if (tooLong) throw new DbusError("message too long");
+    message.body = readAll(reader, split(message.signature ?? ""));
+    if (reader.at !== size) {
+      throw new DbusError("body length does not match its signature");
+    }
+    return { message, size };
+  } catch (error) {
+    const header = decodedHeader;
+    throw Object.assign(error as DbusError, { size, headerSize, header });
   }
-  message.body = readAll(reader, split(message.signature ?? ""));
-  if (reader.at !== size) {
-    throw new DbusError("body length does not match its signature");
-  }
-  return { message, size };
 }
 
 export function encodeMessage(message: DbusMessage): Buffer {
