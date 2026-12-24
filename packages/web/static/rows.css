@@ -1,0 +1,149 @@
+/* Client and project list rows. Color tokens come from base.css. */
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.title h1 {
+  margin: 0 auto 0 0;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rows li {
+  display: grid;
+  gap: 0 14px;
+  padding: 10px 14px 10px 12px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.rows li:hover {
+  background: color-mix(in srgb, var(--sheet) 50%, transparent);
+}
+.rows li[aria-current] {
+  background: var(--sheet);
+  box-shadow: inset 4px 0 var(--ink);
+}
+.need {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.need p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.need .side {
+  text-align: right;
+}
+.name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.need .name {
+  font-size: 18px;
+}
+
+/* A client's boxes hang on one pole. */
+.pole {
+  margin-top: 34px;
+}
+.pole .need {
+  position: relative;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+}
+.pole .need::before {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px 40px;
+  width: 4px;
+  background: var(--roof);
+}
+.pole .client::before {
+  top: 40px;
+}
+.pole .need:last-child::before {
+  bottom: 50%;
+}
+.pole .client:last-child::before {
+  display: none;
+}
+.client h2 {
+  margin: 4px 0 0;
+}
+.client .name {
+  font-size: 24px;
+  letter-spacing: -0.015em;
+}
+
+.box {
+  width: 100%;
+}
+.need .box {
+  margin-top: 3px;
+}
+.pole .box {
+  position: relative;
+  width: 34px;
+  margin-inline: auto;
+}
+.pole .client .box {
+  width: 60px;
+}
+.box .front {
+  fill: var(--paint, var(--wood));
+}
+.box .roof {
+  fill: var(--roof);
+}
+.box .hole {
+  fill: var(--dark);
+}
+.box.lit .hole {
+  fill: var(--lamp);
+}
+
+@media (prefers-color-scheme: dark) {
+  .box {
+    overflow: visible;
+  }
+  .box .front {
+    filter: brightness(0.86);
+  }
+  /* The roof and most client colors are too dark to see on the night page. */
+  .box :is(.front, .roof) {
+    stroke: var(--soft);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+@media (max-width: 860px) {
+  .need {
+    overflow-wrap: anywhere;
+  }
+  .need .side {
+    grid-column: 2;
+    text-align: left;
+  }
+  .need p {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 560px) {
+  .title h1 {
+    width: 100%;
+  }
+}
