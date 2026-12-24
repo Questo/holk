@@ -6,13 +6,19 @@ import {
   encodeMessage,
 } from "./dbus-message.js";
 
+const ERROR = "org.freedesktop.DBus.Error.";
+
 export interface DbusOptions {
   env?: Record<string, string | undefined>;
+  // Deadline for connect, authentication and Hello.
+  timeoutMs?: number;
   // Undefined means there is no handler for the call.
   onCall?: (call: DbusMessage) => DbusResult | undefined;
   onSignal?: (signal: DbusMessage) => void;
   // Called once if a ready connection breaks. Not called after close().
   onClose?: (error: DbusError) => void;
+  // For failures the connection survives.
+  warn?: (message: string) => void;
 }
 
 export type DbusResult = { signature?: string; body?: unknown[] };
@@ -34,8 +40,10 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
     const path = /(?:^|;)unix:(?:[^;]*,)?path=([^,;]+)/.exec(address)?.[1];
     let socket: Socket;
     try {
-      // Also throws for the empty path of an unset or unsupported address.
-      socket = createConnection(decodeURIComponent(path ?? ""));
+      const file = decodeURIComponent(path ?? "");
+      // A relative value such as "8080" would open a TCP port.
+      if (!file.startsWith("/")) throw new Error();
+      socket = createConnection(file);
     } catch {
       reject(new DbusError("no usable unix:path in DBUS_SESSION_BUS_ADDRESS"));
       return;
@@ -43,6 +51,7 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
     const pending = new Map<number, (reply: DbusMessage | DbusError) => void>();
     let serial = 0;
     let data = Buffer.alloc(0);
+    let skip = 0;
     let authenticated = false;
     let ready = false;
     let closed: DbusError | undefined;
@@ -51,6 +60,7 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
       if (closed) return;
       closed =
         error instanceof DbusError ? error : new DbusError(String(error));
+      clearTimeout(deadline);
       socket.destroy();
       for (const settle of pending.values()) settle(closed);
       pending.clear();
@@ -78,24 +88,37 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
         });
       });
 
+    const answer = (
+      to: DbusMessage,
+      result: DbusResult & { errorName?: string },
+    ) => {
+      if (to.flags & 1) return; // NO_REPLY_EXPECTED
+      send({
+        body: [],
+        ...result,
+        type: result.errorName ? 3 : 2,
+        replySerial: to.serial,
+        destination: to.sender,
+      });
+    };
+
     const receive = (m: DbusMessage) => {
-      if (m.type === 4) o.onSignal?.(m);
-      else if (m.type === 1) {
-        const result = o.onCall?.(m);
-        if (m.flags & 1) return; // NO_REPLY_EXPECTED
-        const unknown = "org.freedesktop.DBus.Error.UnknownMethod";
-        send({
-          type: result ? 2 : 3,
-          errorName: result ? undefined : unknown,
-          body: [],
-          ...result,
-          replySerial: m.serial,
-          destination: m.sender,
-        });
-      } else {
-        pending.get(m.replySerial ?? 0)?.(m);
-        pending.delete(m.replySerial ?? 0);
-      }
+      if (m.type === 1 || m.type === 4) {
+        // A failing handler must not end the connection.
+        try {
+          if (m.type === 4) o.onSignal?.(m);
+          else
+            answer(m, o.onCall?.(m) ?? { errorName: `${ERROR}UnknownMethod` });
+        } catch (error) {
+          o.warn?.(`dbus ${m.member}: ${error}`);
+          if (m.type === 1) answer(m, { errorName: `${ERROR}Failed` });
+        }
+      } else settle(m.replySerial, m);
+    };
+
+    const settle = (sent = 0, reply: DbusMessage | DbusError) => {
+      pending.get(sent)?.(reply);
+      pending.delete(sent);
     };
 
     const hello = () =>
@@ -106,6 +129,7 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
         member: "Hello",
       }).then(([name]) => {
         ready = true;
+        clearTimeout(deadline);
         resolve({ name: name as string, call, close });
       }, fail);
 
@@ -124,13 +148,33 @@ export function connectDbus(o: DbusOptions = {}): Promise<DbusConnection> {
         void hello();
       }
       while (!closed) {
-        const decoded = decodeMessage(data);
-        if (decoded === "need more") return;
-        data = data.subarray(decoded.size);
-        receive(decoded.message);
+        // The rest of a skipped message is dropped as it arrives.
+        const dropped = Math.min(skip, data.length);
+        data = data.subarray(dropped);
+        skip -= dropped;
+        try {
+          const decoded = decodeMessage(data);
+          if (decoded === "need more") return;
+          data = data.subarray(decoded.size);
+          receive(decoded.message);
+        } catch (error) {
+          const { size, headerSize, header, message } = error as DbusError;
+          if (!size) throw error;
+          // Wait for the header: it says who to answer.
+          if (!header && data.length < (headerSize ?? 0)) return;
+          skip = size;
+          o.warn?.(`dbus: skipped a message: ${message}`);
+          if (header?.type === 1) {
+            answer(header, { errorName: `${ERROR}Failed` });
+          } else settle(header?.replySerial, error as DbusError);
+        }
       }
     };
 
+    const deadline = setTimeout(
+      () => fail("connect timed out"),
+      o.timeoutMs ?? 5000,
+    );
     const uid = Buffer.from(String(process.getuid?.())).toString("hex");
     socket.write(`\0AUTH EXTERNAL ${uid}\r\n`);
     socket.on("error", fail);

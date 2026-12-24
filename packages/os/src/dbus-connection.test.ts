@@ -161,6 +161,106 @@ describe("connectDbus", () => {
     ]);
   });
 
+  it("answers Failed for a failing handler and keeps reading", async () => {
+    const bus = await fakeBus();
+    const onClose = vi.fn();
+    const warn = vi.fn();
+    await connectDbus({
+      env: bus.env,
+      onClose,
+      warn,
+      onSignal: () => {
+        throw new Error("listener");
+      },
+      onCall: (m) => {
+        if (m.member === "Throws") throw new Error("handler");
+        if (m.member === "Unencodable") return { signature: "s", body: [] };
+        return {};
+      },
+    });
+    const call = { type: 1, sender: ":1.9", path: "/a" };
+    bus.send({ path: "/a", interface: "org.example", member: "Changed" });
+    bus.send({ ...call, serial: 5, member: "Throws" });
+    bus.send({ ...call, serial: 6, member: "Unencodable" });
+    bus.send({ ...call, serial: 7, member: "Fine" });
+    await vi.waitFor(() => expect(bus.received).toHaveLength(4));
+    const errorName = "org.freedesktop.DBus.Error.Failed";
+    expect(bus.received.slice(1)).toMatchObject([
+      { type: 3, replySerial: 5, errorName },
+      { type: 3, replySerial: 6, errorName },
+      { type: 2, replySerial: 7 },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // An int16 argument, type `n`, which the codec does not know.
+  const int16 = (message: Partial<DbusMessage>) => {
+    const bytes = encodeMessage({
+      type: 4,
+      flags: 0,
+      serial: 50,
+      signature: "u",
+      body: [1],
+      ...message,
+    });
+    bytes[bytes.indexOf("\x01g\0\x01u\0", 0, "latin1") + 4] = "n".charCodeAt(0);
+    return bytes;
+  };
+  const tooLong = (message: Partial<DbusMessage>) =>
+    encodeMessage({
+      type: 4,
+      flags: 0,
+      serial: 51,
+      signature: "ay",
+      body: [Buffer.alloc(2 ** 20)],
+      ...message,
+    });
+
+  it.each([
+    ["an unknown type", int16],
+    ["more than 1 MiB", tooLong],
+  ])("survives a message with %s", async (_, bad) => {
+    const bus = await fakeBus("OK 1234", (b, m) => {
+      // The reply to the open call cannot be decoded either.
+      if (m.member === "Wait") {
+        b.socket().write(bad({ type: 2, replySerial: m.serial }));
+      }
+    });
+    const onClose = vi.fn();
+    const warn = vi.fn();
+    const connection = await connectDbus({
+      env: bus.env,
+      onClose,
+      warn,
+      onCall: () => ({}),
+    });
+    const call = { type: 1, sender: ":1.9", path: "/a", member: "Bad" };
+    bus.socket().write(bad(call));
+    bus.send({ ...call, serial: 7 });
+    await vi.waitFor(() => expect(bus.received).toHaveLength(3));
+    expect(bus.received.slice(1)).toMatchObject([
+      { type: 3, destination: ":1.9", errorName: expect.any(String) },
+      { type: 2, replySerial: 7 },
+    ]);
+    await expect(connection.call({ member: "Wait" })).rejects.toThrow(
+      DbusError,
+    );
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("waits for the header of a long message before it answers", async () => {
+    const bus = await fakeBus();
+    await connectDbus({ env: bus.env });
+    const bytes = tooLong({ type: 1, sender: ":1.9", path: "/a", member: "B" });
+    bus.socket().write(bytes.subarray(0, 20));
+    await new Promise((done) => setTimeout(done, 20));
+    bus.socket().write(bytes.subarray(20));
+    await vi.waitFor(() => expect(bus.received).toHaveLength(2));
+    expect(bus.received[1]).toMatchObject({ type: 3, destination: ":1.9" });
+  });
+
   it("passes a signal to the listener", async () => {
     const bus = await fakeBus();
     const onSignal = vi.fn();
@@ -183,6 +283,39 @@ describe("connectDbus", () => {
     await expect(
       connectDbus({ env: { DBUS_SESSION_BUS_ADDRESS: address } }),
     ).rejects.toThrow(DbusError);
+  });
+
+  it.each(["unix:path=8080", "unix:path=", "unix:path=bus"])(
+    "rejects %s without opening a connection",
+    async (address) => {
+      await expect(
+        connectDbus({ env: { DBUS_SESSION_BUS_ADDRESS: address } }),
+      ).rejects.toThrow("no usable unix:path");
+    },
+  );
+
+  it.each([
+    ["authentication", "WAIT"],
+    ["Hello", "OK 1234"],
+  ])("rejects when %s gets no answer", async (step, auth) => {
+    // A bus that is silent from the given step on.
+    dir = mkdtempSync(join(tmpdir(), "holk-dbus-"));
+    const path = join(dir, "bus");
+    server = createServer((socket) => {
+      sockets.push(socket);
+      socket.resume();
+      if (step === "Hello") {
+        socket.once("data", () => socket.write(`${auth}\r\n`));
+      }
+    });
+    await new Promise<void>((done) => server?.listen(path, done));
+    await expect(
+      connectDbus({
+        env: { DBUS_SESSION_BUS_ADDRESS: `unix:path=${path}` },
+        timeoutMs: 50,
+      }),
+    ).rejects.toThrow("connect timed out");
+    await vi.waitFor(() => expect(sockets[0]?.destroyed).toBe(true));
   });
 
   it("rejects when authentication is refused", async () => {
