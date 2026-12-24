@@ -1,8 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type DaemonOptions, loadConfig, startDaemon } from "@holk/daemon";
-import type { openUrl, startNotifier, startTray } from "@holk/os";
+import type {
+  installUnit,
+  openUrl,
+  planUnit,
+  startNotifier,
+  startTray,
+  startUnit,
+} from "@holk/os";
 import type { CreateProvider } from "@holk/shared";
+import { install } from "./install.js";
 
 export type Ctx = {
   configDir: string;
@@ -24,9 +32,25 @@ export type Ctx = {
   keyring: NonNullable<DaemonOptions["keyring"]>;
   /** Required, so that a test cannot call the real provider. */
   createProvider: CreateProvider;
+  // Required, so that a test cannot reach the real settings or systemd.
+  /** The Claude Code settings file. */
+  settingsPath: string;
+  nodePath: string;
+  /** The folder with holk.js and hook.js. */
+  distDir: string;
+  env: Record<string, string | undefined>;
+  /** undefined if there is no terminal. */
+  ask: (question: string) => Promise<string | undefined>;
+  autostart: {
+    planUnit: typeof planUnit;
+    installUnit: typeof installUnit;
+    startUnit: typeof startUnit;
+  };
+  /** How long `install` waits for a daemon to stop or to answer. */
+  waitMs?: number;
 };
 
-const USAGE = "Usage: holk <start|stop|status>\n";
+const USAGE = "Usage: holk <start|stop|status|install>\n";
 
 async function start(c: Ctx, configPath: string): Promise<number> {
   mkdirSync(c.dataDir, { recursive: true });
@@ -89,13 +113,19 @@ async function call(
 
 export async function run(argv: string[], c: Ctx): Promise<number> {
   const cmd = argv[0];
-  if (cmd !== "start" && cmd !== "stop" && cmd !== "status") {
+  if (
+    cmd !== "start" &&
+    cmd !== "stop" &&
+    cmd !== "status" &&
+    cmd !== "install"
+  ) {
     c.err(USAGE);
     return 1;
   }
   const configPath = join(c.configDir, "config.json");
   try {
     if (cmd === "start") return await start(c, configPath);
+    if (cmd === "install") return await install(c, configPath);
     const port = loadConfig(configPath).port;
     const res = await call(c, port, "/api/status", "GET");
     if (!res) return 1;

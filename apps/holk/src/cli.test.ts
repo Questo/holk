@@ -86,7 +86,21 @@ const ctx = (signal?: AbortSignal): Ctx => ({
   startNotifier: fakeNotifier,
   keyring: fakeKeyring,
   createProvider: fakeCreateProvider,
+  ...fakeInstall,
 });
+
+const never = () => {
+  throw new Error("only for install");
+};
+// Fakes, so no test reaches the real settings file or systemd.
+const fakeInstall = {
+  settingsPath: "/nonexistent/settings.json",
+  nodePath: "/nonexistent/node",
+  distDir: "/nonexistent/holk/dist",
+  env: {},
+  ask: never,
+  autostart: { planUnit: never, installUnit: never, startUnit: never },
+};
 
 const writeConfig = (text: string) => {
   rmSync(join(dir, "config"), { recursive: true, force: true });
@@ -277,6 +291,25 @@ describe("keyring and provider", () => {
     // @ts-expect-error createProvider is required
     const noProvider: Ctx = { ...rest, keyring };
     expect([noKeyring, noProvider]).toHaveLength(2);
+  });
+
+  it("does not compile a Ctx without the install fields", () => {
+    const { settingsPath, nodePath, distDir, env, ask, autostart, ...rest } =
+      ctx();
+    const all = { settingsPath, nodePath, distDir, env, ask, autostart };
+    // @ts-expect-error settingsPath is required
+    const a: Ctx = { ...rest, ...all, settingsPath: undefined };
+    // @ts-expect-error nodePath is required
+    const b: Ctx = { ...rest, ...all, nodePath: undefined };
+    // @ts-expect-error distDir is required
+    const c: Ctx = { ...rest, ...all, distDir: undefined };
+    // @ts-expect-error env is required
+    const d: Ctx = { ...rest, ...all, env: undefined };
+    // @ts-expect-error ask is required
+    const e: Ctx = { ...rest, ...all, ask: undefined };
+    // @ts-expect-error autostart is required
+    const f: Ctx = { ...rest, ...all, autostart: undefined };
+    expect([a, b, c, d, e, f]).toHaveLength(6);
   });
 });
 
