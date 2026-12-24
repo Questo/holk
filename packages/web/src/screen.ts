@@ -1,0 +1,68 @@
+// The contract between the entry (clients.ts) and the screen modules. Types only.
+//
+// Routes (location hash):
+//   ""                                the list
+//   #add                              read a folder
+//   #project=<encoded path>           a new project from that folder
+//   #client=<id>[:<connectionId>]     edit a client, with focus in that token field
+//
+// Markup:
+//   data-row="<rowKey>"   a row. Row keys: client:<id>, project:<id>, folder:<path>
+//   data-pick="<rowKey>"  picks that row
+//   data-act="<action>"   calls Form.act
+//   data-paint="<color>"  a color. No style attribute (ADR 0008).
+//   name="<field>"        a field. Edits and Step.focus find it by this name.
+// A password value is never written into HTML.
+
+import type { Config, Session } from "./api.js";
+import type { Html } from "./html.js";
+
+export type LooseFolder = {
+  path: string;
+  branch: string | null;
+  lastTime: number;
+};
+
+export type State = {
+  config: Config;
+  sessions: Session[];
+  folders: LooseFolder[];
+  /** "" when the folders were read. */
+  foldersError: string;
+  online: boolean;
+  /** A row key. */
+  picked: string | null;
+  /** What was just saved, or "". */
+  done: string;
+};
+
+export type Say = {
+  words: string;
+  pose: "calm" | "tilt" | "happy" | "asleep";
+  color: string;
+  count: number;
+  actions: Html;
+};
+
+export type FieldError = { field: string; message: string };
+
+export type Step<S> = {
+  state: S;
+  /** The `name` of the field to focus. */
+  focus?: string;
+  /** The route to go to. */
+  go?: string;
+  done?: { message: string; rowKey: string };
+};
+
+export type Form<S> = {
+  /** `arg` is the route. Null shows the list. */
+  open(arg: string, state: State): Promise<Step<S> | null>;
+  view(s: S, busy: boolean): Html;
+  say(s: S): Say;
+  edit(s: S, name: string, value: string): S;
+  /** Element id to its new content, after text input. */
+  live(s: S): Record<string, Html>;
+  act(s: S, action: string): Step<S>;
+  submit(s: S): Promise<Step<S>>;
+};
