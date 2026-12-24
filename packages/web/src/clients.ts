@@ -8,7 +8,7 @@ import { footView, guideView } from "./guide.js";
 import { html } from "./html.js";
 import { listView } from "./list.js";
 import { listSay } from "./list-say.js";
-import { projectForm } from "./project-form.js";
+import { editForm, projectForm } from "./project-form.js";
 import type { Form, Say, State, Step } from "./screen.js";
 import {
   looseFolders,
@@ -30,6 +30,7 @@ const forms: Record<Exclude<Route["screen"], "list">, Form<unknown>> = {
   add: folderStep,
   project: projectForm,
   client: clientForm,
+  edit: editForm,
 };
 
 type FormScreen = {
@@ -246,13 +247,18 @@ async function saved(done: NonNullable<Step<unknown>["done"]>): Promise<void> {
   showList(done.rowKey);
 }
 
-async function submit(): Promise<void> {
+/** A save or a delete. `busy` is the form state to show meanwhile. */
+async function send(
+  task: (sent: FormScreen) => Promise<Step<unknown>>,
+  busy?: unknown,
+): Promise<void> {
   if (screen.name !== "form" || screen.busy || !online) return;
   const sent = screen;
   const mine = turn;
   sent.busy = true;
+  if (busy) sent.s = busy;
   draw();
-  const step = await sent.form.submit(sent.s).catch((err: unknown) => {
+  const step = await task(sent).catch((err: unknown) => {
     sent.busy = false;
     draw();
     throw err;
@@ -267,6 +273,15 @@ async function submit(): Promise<void> {
     work.querySelector<HTMLElement>("button:not([type=button])")?.focus();
   // A failed save may mean that the daemon is away.
   if (!step.done) await refresh(false);
+}
+
+async function act(action: string): Promise<void> {
+  if (screen.name !== "form" || screen.busy || !online) return;
+  const step = screen.form.act(screen.s, action);
+  const { confirm } = step;
+  if (!confirm) return apply(step);
+  // Cancel draws nothing, so focus stays on the button.
+  if (window.confirm(confirm.ask)) await send(confirm.run, confirm.busy);
 }
 
 async function setMascot(box: HTMLInputElement): Promise<void> {
@@ -330,11 +345,10 @@ document.addEventListener("click", (event) => {
   // "#" is Cancel: leaving is always allowed.
   if (!online && target.closest('a[href^="#"]:not([href="#"])'))
     return event.preventDefault();
-  const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
-  if (act !== undefined) {
+  const action = target.closest<HTMLElement>("[data-act]")?.dataset.act;
+  if (action !== undefined) {
     event.preventDefault();
-    if (screen.name === "form" && !screen.busy && online)
-      void apply(screen.form.act(screen.s, act));
+    void act(action);
     return;
   }
   if (screen.name !== "list" || !state) return;
@@ -351,7 +365,7 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("submit", (event) => {
   event.preventDefault();
-  void submit();
+  void send((sent) => sent.form.submit(sent.s));
 });
 
 window.addEventListener("hashchange", () => void navigate());

@@ -56,7 +56,7 @@ function projectItem(p: Project, client: Client, picked: string | null) {
     paths.length
       ? html`${lines}`
       : html`<p class="soft">No folders. Nothing is counted here.</p>`,
-    html`${tickets(p.ticketRegex)}`,
+    html`<a class="link" href="#edit=${encodeURIComponent(p.id)}">Edit<span class="sr"> ${p.name}</span></a>${tickets(p.ticketRegex)}`,
   );
 }
 

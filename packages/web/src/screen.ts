@@ -5,6 +5,7 @@
 //   #add                              read a folder
 //   #project=<encoded path>           a new project from that folder
 //   #client=<id>[:<connectionId>]     edit a client, with focus in that token field
+//   #edit=<id>                        edit a saved project
 //
 // Markup:
 //   data-row="<rowKey>"   a row. Row keys: client:<id>, project:<id>, folder:<path>
@@ -53,6 +54,8 @@ export type Step<S> = {
   /** A full hash such as `#project=…`, or "" for the list: test `!== undefined`. */
   go?: string;
   done?: { message: string; rowKey: string };
+  /** Asked with a native confirm. `busy` is drawn while `run` is on its way. */
+  confirm?: { ask: string; busy: S; run(): Promise<Step<S>> };
 };
 
 export type Form<S> = {

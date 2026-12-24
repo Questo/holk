@@ -1,6 +1,13 @@
-// A new project from a folder (route #project=<path>).
+// A new project from a folder (route #project=<path>), or a saved one (#edit=<id>).
 
-import { ApiError, type Client, readFolder, saveConfig } from "./api.js";
+import {
+  ApiError,
+  type Client,
+  deleteProject,
+  type Project,
+  readFolder,
+  saveConfig,
+} from "./api.js";
 import {
   addConnection,
   checkClient,
@@ -13,20 +20,26 @@ import { COLORS, type Html, html, nestBox, plural } from "./html.js";
 import {
   checkProject,
   draftFromFolder,
+  draftFromProject,
   type ProjectDraft,
+  samePath,
   toSaveBody,
 } from "./project-draft.js";
-import type { FieldError, Form, State } from "./screen.js";
+import type { FieldError, Form, State, Step } from "./screen.js";
 import { previewHtml } from "./ticket.js";
 
 type ProjectForm = {
   app: State;
   /** Missing when the folder gives no form. */
   draft?: ProjectDraft;
+  /** The project as saved, when editing. */
+  saved?: Project;
   words: string;
   errors: FieldError[];
   saveError: string;
   reset: boolean;
+  deleting?: boolean;
+  deleteError?: string;
 };
 
 const PATH_FIELD = /^paths\.(\d+)\.(path|connectionId|repo)$/;
@@ -50,6 +63,17 @@ const projectPreview = (app: State, draft: ProjectDraft) =>
     branchesOf(app, draft),
   );
 
+const titleOf = ({ saved }: ProjectForm) =>
+  saved ? `Edit ${saved.name}` : "Add project";
+
+/** "" while every saved folder is still there. */
+function removedWords({ saved }: ProjectForm, draft: ProjectDraft): string {
+  const kept = new Set(draft.paths.map((p) => samePath(p.path)));
+  return saved?.paths?.some((p) => !kept.has(samePath(p.path)))
+    ? `Past sessions in removed folders will no longer count for ${saved.name}.`
+    : "";
+}
+
 function check(app: State, draft: ProjectDraft): FieldError[] {
   const errors = checkProject(draft, app.config);
   if (draft.clientId !== "new") return errors;
@@ -64,6 +88,44 @@ function check(app: State, draft: ProjectDraft): FieldError[] {
       });
   }
   return errors;
+}
+
+/** Last in the edit form. Only a project that is saved empty can be deleted. */
+function deleteView({ saved, deleting }: ProjectForm, busy: boolean): Html {
+  if (!saved) return html``;
+  return saved.paths?.length
+    ? html`<p class="hint">To delete this project, remove its folders and save.</p>`
+    : html`<p class="buttons"><button type="button" class="button plain" name="delete" data-act="delete"${busy ? " disabled" : ""}>${deleting ? "Deleting..." : "Delete project"}</button></p>`;
+}
+
+/** The saved name and client, not what is typed. */
+function askDelete(s: ProjectForm, saved: Project): Step<ProjectForm> {
+  const state = { ...s, saveError: "", deleteError: "" };
+  return {
+    state: s,
+    confirm: {
+      ask: `Delete ${saved.name}? This cannot be undone.`,
+      busy: { ...state, deleting: true },
+      run: async () => {
+        try {
+          await deleteProject(saved.id);
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err;
+          return {
+            state: { ...state, deleteError: err.message },
+            focus: "delete",
+          };
+        }
+        return {
+          state,
+          done: {
+            message: `Done. ${saved.name} is deleted.`,
+            rowKey: `client:${saved.clientId}`,
+          },
+        };
+      },
+    },
+  };
 }
 
 function formView(s: ProjectForm, draft: ProjectDraft, busy: boolean): Html {
@@ -91,18 +153,28 @@ ${connectionId ? input("Repository", `${field}.repo`, repo, html`spellcheck="fal
 </div>`;
   });
 
-  const colors = [["Same as client", ""], ...Object.entries(COLORS)].map(
-    ([name, value]) =>
-      html`<label title="${name}"><input type="radio" name="color" value="${value}"${value === draft.color ? " checked" : ""}>${nestBox(value || (client?.color ?? ""), false)}<span${value ? html` class="sr"` : ""}>${name}</span></label>`,
-  );
-  const open = invalid("ticketRegex") || invalid("pollMinutes");
+  const knownColor = (color: string) =>
+    Object.values(COLORS).find((c) => c === color.toUpperCase());
+  const choices = [["Same as client", ""], ...Object.entries(COLORS)];
+  // A hand-set color stays a choice, also after another one is picked.
+  const hand = s.saved?.color;
+  if (hand && !knownColor(hand)) choices.push(["Current color", hand]);
+  const chosen = knownColor(draft.color) ?? draft.color;
+  const colors = choices.map(([name = "", value = ""]) => {
+    const shown = !value || name === "Current color";
+    // The saved spelling is kept, so an unchanged color is saved as it was.
+    const sent = value === chosen ? draft.color : value;
+    return html`<label title="${name}"><input type="radio" name="color" value="${sent}"${value === chosen ? " checked" : ""}>${nestBox(value || (client?.color ?? ""), false)}<span${shown ? "" : html` class="sr"`}>${name}</span></label>`;
+  });
+  const open = s.saved || invalid("ticketRegex") || invalid("pollMinutes");
 
-  return html`<form aria-label="Add project" novalidate>
+  return html`<form aria-label="${titleOf(s)}" novalidate>
 <div class="fields">
 ${input("Project name", "name", draft.name, html``)}
 <div><label>Client<select ${attrs("clientId")}>${option("", "Choose a client", draft.clientId)}${app.config.clients.map((c) => option(c.id, c.name, draft.clientId))}${option("new", "New client", draft.clientId)}</select></label>${message("clientId")}${s.reset ? html`<p class="hint">Pull request source was reset. Choose it again for each folder.</p>` : ""}</div>
 ${draft.clientId === "new" ? html`<fieldset class="inner"><legend>New client</legend>${clientFieldsView(draft.client, errors, branchesOf(app, draft))}</fieldset>` : ""}
 ${paths}
+${s.saved ? html`<p class="hint" id="project-removed">${removedWords(s, draft)}</p>` : ""}
 <div><button type="button" class="link" ${attrs("paths", "add-path")} data-act="add-path">Add another folder</button>${message("paths", "add-path")}</div>
 <details${open ? " open" : ""}><summary>Color, tickets and timing</summary><div class="fields">
 <fieldset class="colors"><legend>Color</legend>${colors}</fieldset>
@@ -111,12 +183,14 @@ ${input("Check pull requests every (minutes)", "pollMinutes", draft.pollMinutes,
 </div></details>
 </div>
 ${s.saveError ? html`<p class="error" role="alert">Could not save: ${s.saveError}</p>` : ""}
-<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy ? "Saving..." : "Add project"}</button>${CANCEL}</p>
+${s.deleteError ? html`<p class="error" role="alert">Could not delete: ${s.deleteError}</p>` : ""}
+<p class="buttons"><button type="submit" class="button strong"${busy ? " disabled" : ""}>${busy && !s.deleting ? "Saving..." : s.saved ? "Save" : "Add project"}</button>${CANCEL}</p>
+${deleteView(s, busy)}
 </form>`;
 }
 
 const view = (s: ProjectForm, busy: boolean): Html =>
-  html`<h1 tabindex="-1">Add project</h1>${
+  html`<h1 tabindex="-1">${titleOf(s)}</h1>${
     s.draft
       ? formView(s, s.draft, busy)
       : html`<p>${s.words}</p><p class="buttons">${CANCEL}</p>`
@@ -194,16 +268,20 @@ export const projectForm: Form<ProjectForm> = {
       return { ...s, draft: { ...draft, [name]: value } };
     return s;
   },
-  live: ({ app, draft }): Record<string, Html> =>
-    draft
+  live: (s): Record<string, Html> => {
+    const { app, draft } = s;
+    return draft
       ? {
           ...clientLive(draft.client, branchesOf(app, draft)),
           "project-preview": projectPreview(app, draft),
+          "project-removed": html`${removedWords(s, draft)}`,
         }
-      : {},
+      : {};
+  },
   act: (s, action) => {
     const { draft } = s;
     if (!draft) return { state: s };
+    if (action === "delete" && s.saved) return askDelete(s, s.saved);
     if (action === "add-connection") {
       const { client, focus } = addConnection(draft.client);
       return { state: { ...s, draft: { ...draft, client } }, focus };
@@ -228,9 +306,11 @@ export const projectForm: Form<ProjectForm> = {
     const { app, draft } = s;
     if (!draft) return { state: s };
     const errors = check(app, draft);
-    const state = { ...s, errors, saveError: "" };
+    const state = { ...s, errors, saveError: "", deleteError: "" };
     if (errors.length) return { state, focus: firstInvalid(state) };
 
+    // shortcut: the whole entry is replaced, so a folder assigned from another tab
+    // while the form is open is lost. Merge on save if that happens in practice.
     const body = toSaveBody(draft, app.config);
     try {
       await saveConfig(body);
@@ -246,9 +326,23 @@ export const projectForm: Form<ProjectForm> = {
     return {
       state,
       done: {
-        message: `Done. ${body.project?.name} belongs to ${client?.name}. ${then}`,
+        message: s.saved
+          ? `Saved. ${body.project?.name} is up to date.`
+          : `Done. ${body.project?.name} belongs to ${client?.name}. ${then}`,
         rowKey: `project:${draft.id}`,
       },
     };
+  },
+};
+
+export const editForm: Form<ProjectForm> = {
+  ...projectForm,
+  open: async (id, app) => {
+    const saved = app.config.projects.find((p) => p.id === id);
+    if (!saved) return null;
+    const draft = draftFromProject(saved, app.config);
+    const words = `You're changing ${saved.name}. Changes here count for old sessions too.`;
+    const state = { app, saved, draft, words };
+    return { state: { ...state, errors: [], saveError: "", reset: false } };
   },
 };

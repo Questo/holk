@@ -30,7 +30,8 @@ sessions at the same time and jumps between them.
 - Pipeline and build results.
 - Data pruning.
 - Tested support for macOS and Windows. The code is written for them, tested on Linux.
-  The keyring, and so providers, work on Linux only in version 1 (ADR 0006).
+  The keyring, and so providers and notifications, work on Linux only in version 1
+  (ADR 0006, ADR 0009).
 
 ## 4. Concepts
 
@@ -65,7 +66,7 @@ one npm package (`holk`).
 - **Collector (provider)**: timer-based polling through a provider interface.
 - **Store**: SQLite. Append-only raw events. Totals are computed from events.
 - **Web app**: local dashboard and settings UI, served by the daemon.
-- **Notifier**: OS desktop notifications.
+- **Notifier**: OS desktop notifications. Linux only in version 1.
 - **Tray** (optional): a small icon with the menu items "Open dashboard" and "Quit".
   It runs as a thin layer. On Windows and macOS it runs in a small helper process. If it
   fails or the desktop has no tray, the daemon keeps running.
@@ -311,10 +312,30 @@ project, with back-off on errors and rate limits. There is one poll per connecti
 
 - Only events aimed at the user: review requested, comment on own PR, reply to own
   comment, mention.
-- Votes on the user's own PR appear in the dashboard only.
+- Votes on the user's own PR appear in the dashboard only. Session events and failed
+  polls give no notification.
 - Events not aimed at the user are stored, for a later project page.
-- A click opens the PR or comment URL in the default browser. Where the OS cannot
-  report clicks, the notification opens the dashboard item.
+- An event notifies once: when a poll first stores it, and only if `GET /api/news` lists
+  it as unread. This also holds for the first poll and the first poll after a restart.
+- If one poll gives more than 3, one summary replaces them.
+
+| Event                   | Title                               | Body                                       |
+| ----------------------- | ----------------------------------- | ------------------------------------------ |
+| Review requested        | `{project}: Review requested`       | `{author} wants your review of “{title}”.` |
+| Comment on own PR       | `{project}: Comment on your PR`     | `{author} commented on “{title}”.`         |
+| Reply                   | `{project}: Reply to you`           | `{author} replied to you on “{title}”.`    |
+| Mention                 | `{project}: Mention`                | `{author} mentioned you in “{title}”.`     |
+| More than 3 in one poll | `{project}: {n} pull request items` | `Open the dashboard to see them.`          |
+
+- Names and titles are plain text. If the notification server reads markup, the notifier
+  escapes `&`, `<` and `>` in the body.
+- A click opens the PR URL in the default browser and marks the item read. A click on a
+  summary opens the dashboard and marks nothing read.
+- Where the server cannot report clicks, a click does nothing. The item stays unread in
+  the dashboard. A click also does nothing after the daemon stops.
+- A notification that fails gives one log warning, without the title or author. There is
+  no retry. It never delays or fails a poll.
+- There is no setting to turn notifications off. The user can use the desktop's own.
 - The tray menu can pause notifications for 1 hour (a later step).
 
 ## 10. Configuration
@@ -414,8 +435,9 @@ Verified on the developer machine (Fedora, Sway on Wayland, Node 24, 2026-12-14)
   (40 assistant entries, all with `gitBranch`).
 - In one session log, 12 of 35 assistant entries shared a `message.id` with another
   entry. The shared entries had identical `usage` and different `uuid` values.
-- The notification server is `mako`. It reports the `actions` capability, so click
-  handling through D-Bus is possible.
+- The notification servers `mako` (Sway) and GNOME Shell 50.6 (the machine on
+  2026-12-24) report the `actions` capability, so click handling through D-Bus is
+  possible.
 - A StatusNotifierWatcher is on the session bus, so tray icons work on this desktop.
 
 - 83 of 126 local log files were subagent logs, at
@@ -438,7 +460,8 @@ Not verified:
 - A file replaced at the same path with a larger size. Size alone does not detect it.
 
 - An end-to-end notification click (the capability exists, no click was tested).
-- Click support on macOS and Windows.
+- Notifications on macOS and Windows.
+- Click signals from `mako` and KDE.
 - Tray support on other desktops. GNOME needs the AppIndicator extension.
 - The log format on other machines or other Claude Code versions. Treat it as an
   unstable, unofficial format. The reader must skip entries it cannot parse.
