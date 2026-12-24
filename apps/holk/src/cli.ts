@@ -25,8 +25,11 @@ async function start(c: Ctx, configPath: string): Promise<number> {
     version: c.version,
   });
   c.out(`holk ${c.version} listening on 127.0.0.1:${daemon.port}\n`);
-  const stopTray = c.startTray({ warn: (m) => c.err(`${m}\n`) });
   const close = () => void daemon.close();
+  const stopTray = c.startTray({
+    warn: (m) => c.err(`${m}\n`),
+    items: [{ label: "Quit", onClick: close }],
+  });
   if (c.signal?.aborted) close();
   c.signal?.addEventListener("abort", close, { once: true });
   await daemon.stopped;
