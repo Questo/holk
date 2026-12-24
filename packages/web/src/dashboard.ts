@@ -1,0 +1,249 @@
+// The entry of the dashboard. Only entries and `dom.ts` may touch `document`.
+
+import {
+  ApiError,
+  getConfig,
+  getSessions,
+  getUsage,
+  saveConfig,
+} from "./api.js";
+import {
+  bubbleRow,
+  type Dash,
+  rangeStart,
+  waiting,
+} from "./dashboard-model.js";
+import { dashboardSay } from "./dashboard-say.js";
+import { fresh, put } from "./dom.js";
+import { footView, guideView } from "./guide.js";
+import type { Html } from "./html.js";
+import { needsView } from "./needs-view.js";
+import { sessionsView } from "./sessions-view.js";
+import { buildUsage } from "./usage-model.js";
+import { usageView } from "./usage-view.js";
+
+const dash: Dash = {
+  now: Date.now(),
+  online: true,
+  config: null,
+  sessions: null,
+  sessionsError: "",
+  usage: null,
+  usageError: "",
+  days: 1,
+  picked: null,
+  done: null,
+  copy: "",
+};
+
+let readAt = 0; // When the sessions on the page were read.
+let saveError = "";
+let saves = 0;
+let reading = false;
+let readingUsage = false;
+let swayedFor = "";
+let saidFor = "";
+let written = ""; // The words in the bubble.
+let configError = "";
+
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const text = (err: unknown) => (err instanceof Error ? err.message : `${err}`);
+
+// ---- DOM
+
+/** A redraw would close the list of a select in use. */
+function inUse(box: HTMLElement): boolean {
+  const active = document.activeElement;
+  return active instanceof HTMLSelectElement && box.contains(active);
+}
+
+function panel(id: string, content: Html): void {
+  if (!inUse($(id))) put($(id), content);
+}
+
+/** The banner, and no actions while the daemon is away. */
+function status(): void {
+  const time = new Date(readAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const since = readAt ? ` Showing data from ${time}.` : "";
+  const away = `Cannot reach Holk.${since} Check that \`holk start\` runs.`;
+  $("banner").textContent = [dash.online ? configError : away, saveError]
+    .filter(Boolean)
+    .join(" ");
+  for (const el of document.querySelectorAll<HTMLButtonElement>(
+    "button, select, #foot input",
+  )) {
+    if (!dash.online && !el.disabled) {
+      el.disabled = true;
+      el.dataset.offline = "";
+    } else if (dash.online && el.dataset.offline !== undefined) {
+      el.disabled = false;
+      delete el.dataset.offline;
+    }
+  }
+}
+
+function drawGuide(): void {
+  const { config } = dash;
+  // Box, words and answers stay together, so they never name different rows.
+  if (inUse($("answers"))) return;
+  const say = dashboardSay(dash);
+  const view = guideView(say, config);
+  const row = bubbleRow(dash);
+
+  const box = $("box");
+  const swayKey = `${row?.id} ${Boolean(dash.done)}`;
+  const moved = swayKey !== swayedFor;
+  swayedFor = swayKey;
+  const before = box.querySelector(".house");
+  if (moved) fresh(box); // A new element sways, even if it looks the same.
+  put(box, view.box);
+  const house = box.querySelector<HTMLElement>(".house");
+  // Redrawn for the same row: stay still.
+  if (!moved && house !== before) house?.style.setProperty("animation", "none");
+
+  // Only with new words: a second draw must not mute them before they are read.
+  if (view.words.text !== written) {
+    written = view.words.text;
+    // For the same row, new words are only a new time.
+    const sayKey = row
+      ? `${row.id} ${row.state} ${row.projectId} ${Boolean(dash.done)}`
+      : written;
+    $("say").setAttribute("aria-live", sayKey === saidFor ? "off" : "polite");
+    if (written) saidFor = sayKey;
+    put($("say"), view.words);
+  }
+  put($("answers"), view.answers);
+  ($("say").parentElement as HTMLElement).hidden = !config || !say.words;
+}
+
+function draw(): void {
+  dash.now = Date.now();
+  panel("needs", needsView(dash));
+  panel("sessions", sessionsView(dash));
+  panel("usage", usageView(dash));
+  drawGuide();
+  put($("foot"), footView(dash.config));
+  document.body.classList.toggle("noowl", dash.config?.mascot === false);
+  const n = waiting(dash.sessions ?? []).length;
+  document.title = n ? `(${n}) Holk` : "Holk";
+  status();
+}
+
+// ---- Data
+
+async function read(): Promise<void> {
+  if (reading || document.hidden) return;
+  reading = true;
+  const savesBefore = saves;
+  const [config, sessions] = await Promise.allSettled([
+    getConfig(),
+    getSessions(Date.now() - 86_400_000),
+  ]);
+  reading = false;
+  const errors = [config, sessions].flatMap((r) =>
+    r.status === "rejected" ? [r.reason] : [],
+  );
+  const bug = errors.find((err) => !(err instanceof ApiError));
+  if (bug) throw bug;
+  dash.online = !errors.some((err: ApiError) => err.status === 0);
+  // A read that was on its way during a save has the old value.
+  if (config.status === "fulfilled" && saves === savesBefore)
+    dash.config = config.value;
+  if (sessions.status === "fulfilled") {
+    dash.sessions = sessions.value;
+    readAt = Date.now();
+  }
+  if (dash.online) {
+    dash.sessionsError =
+      sessions.status === "rejected" ? text(sessions.reason) : "";
+    // The config has no section of its own, so the banner says it.
+    configError =
+      config.status === "rejected"
+        ? `Could not load config: ${text(config.reason)}`
+        : "";
+  }
+  draw();
+  if (!dash.usage) void readUsage(); // The first one had no config to wait for.
+}
+
+/** A loop of its own: a slow reply never delays the sessions. */
+async function readUsage(): Promise<void> {
+  if (readingUsage || document.hidden || !dash.config) return;
+  readingUsage = true;
+  try {
+    const from = rangeStart(dash.days, Date.now());
+    const reads = [
+      getUsage(from, "client"),
+      getUsage(from, "project"),
+      getUsage(from, "ticket"),
+      getSessions(from),
+    ] as const;
+    // All of them end before the next read may start.
+    await Promise.allSettled(reads);
+    const [clients, projects, tickets, sessions] = await Promise.all(reads);
+    dash.usage = buildUsage(dash.config, clients, projects, tickets, sessions);
+    dash.usageError = "";
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    // The sessions loop reports a daemon that is away.
+    if (err.status !== 0) dash.usageError = err.message;
+  } finally {
+    readingUsage = false;
+  }
+  draw();
+}
+
+function poll(): void {
+  void read();
+  void readUsage();
+}
+
+async function setMascot(box: HTMLInputElement): Promise<void> {
+  const mascot = box.checked;
+  saveError = "";
+  try {
+    await saveConfig({ mascot });
+    saves++;
+    if (dash.config) dash.config = { ...dash.config, mascot };
+  } catch (err) {
+    box.checked = !mascot;
+    saveError = `Could not save: ${text(err)}`;
+  }
+  draw();
+}
+
+// ---- Events
+
+document.addEventListener("change", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "mascot") void setMascot(field);
+});
+
+document.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const picked =
+    target.closest<HTMLElement>("[data-pick]")?.dataset.pick ??
+    (target.closest("a, button, input, select, label, summary")
+      ? undefined
+      : target.closest<HTMLElement>("[data-row]")?.dataset.row);
+  if (picked === undefined) return;
+  dash.picked = picked;
+  dash.done = null;
+  draw();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  dash.picked = null;
+  dash.done = null;
+  draw();
+  poll();
+});
+
+setInterval(poll, 2000);
+
+draw();
+poll();
