@@ -37,8 +37,12 @@ describe.skipIf(missing)("startTray on a private dbus-daemon", () => {
         "--print-address",
         `--address=unix:path=${join(dir, "bus")}`,
       ],
-      // No DISPLAY, so a service the bus activates cannot draw anything.
-      { env: { PATH: process.env.PATH }, stdio: ["ignore", "pipe", "inherit"] },
+      // No DISPLAY, so an activated service cannot draw. HOME is the temporary
+      // one: without it libdbus reads the services in the real home.
+      {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
     );
     const [line] = await once(daemon.stdout as NodeJS.ReadableStream, "data");
     env = { DBUS_SESSION_BUS_ADDRESS: String(line).trim() };
