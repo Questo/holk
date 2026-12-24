@@ -20,7 +20,8 @@ export type NewsRow = {
 
 export type Store = {
   append(event: HolkEvent): void;
-  appendAll(events: HolkEvent[]): void;
+  /** Returns the ids of the rows this call inserted, in input order. */
+  appendAll(events: HolkEvent[]): string[];
   newestPrTime(repo: string): number | null;
   count(where?: string): number;
   getOffset(path: string): number;
@@ -168,7 +169,7 @@ export function openStore(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(dedup_key) DO NOTHING`,
     ));
-  const append = (e: HolkEvent) => {
+  const insertEvent = (e: HolkEvent) =>
     // An empty-string key is stored as NULL (SPEC 6).
     prepare().run(
       e.time,
@@ -180,14 +181,20 @@ export function openStore(
       JSON.stringify(e.payload),
       e.dedupKey || null,
     );
-  };
   return {
-    append,
+    append(e) {
+      insertEvent(e);
+    },
     appendAll(events) {
       db.exec("BEGIN IMMEDIATE");
       try {
-        events.forEach(append);
+        const ids: string[] = [];
+        for (const e of events) {
+          const { changes, lastInsertRowid } = insertEvent(e);
+          if (changes) ids.push(String(lastInsertRowid));
+        }
         db.exec("COMMIT");
+        return ids;
       } catch (e) {
         // Some errors (disk full) already rolled back; keep the original error.
         if (db.isTransaction) db.exec("ROLLBACK");

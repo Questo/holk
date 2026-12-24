@@ -425,6 +425,103 @@ describe("editForm", () => {
   });
 });
 
+describe("editForm delete", () => {
+  const HINT = "To delete this project, remove its folders and save.";
+
+  async function editing(paths: { path: string }[] = []): Promise<S> {
+    const project = { id: "p9", clientId: "c1", name: "Meter", paths };
+    const step = await editForm.open("p9", {
+      ...app,
+      config: { ...config, projects: [project] },
+    });
+    return step?.state as S;
+  }
+  const asked = async () => {
+    const { confirm } = editForm.act(await editing(), "delete");
+    if (!confirm) throw new Error("no confirm");
+    return confirm;
+  };
+
+  it("offers delete only for a saved project without folders", async () => {
+    const out = view(await editing());
+    expect(out).toContain('name="delete" data-act="delete">Delete project<');
+    expect(out).not.toContain(HINT);
+    const full = view(await editing([{ path: "/work/meter" }]));
+    expect(full).toContain(HINT);
+    expect(full).not.toContain("Delete project");
+    // The saved folders count, not the unsaved rows.
+    const removed = editForm.act(
+      await editing([{ path: "/work/meter" }]),
+      "remove:0",
+    ).state;
+    expect(view(removed)).toContain(HINT);
+    const added = view(await opened());
+    expect(added).not.toContain(HINT);
+    expect(added).not.toContain("Delete project");
+  });
+
+  it("asks first and sends nothing until confirmed", async () => {
+    const s = await editing();
+    const fetch = stub(known);
+    const step = editForm.act(s, "delete");
+    expect(step.confirm?.ask).toBe("Delete Meter? This cannot be undone.");
+    expect(step.state).toBe(s);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is disabled with another text while deleting", async () => {
+    const out = view((await asked()).busy, true);
+    expect(out).toContain('data-act="delete" disabled>Deleting...<');
+    expect(out).toContain('class="button strong" disabled>Save</button>');
+  });
+
+  it("deletes and names the client row", async () => {
+    const confirm = await asked();
+    const fetch = stub(known);
+    const step = await confirm.run();
+    expect(fetch.mock.calls).toEqual([
+      ["/api/delete", expect.objectContaining({ body: '{"projectId":"p9"}' })],
+    ]);
+    expect(step.done).toEqual({
+      message: "Done. Meter is deleted.",
+      rowKey: "client:c1",
+    });
+  });
+
+  it.each([409, 0])("keeps the form after %i", async (status) => {
+    const confirm = await asked();
+    stub(known, () => {
+      throw new Error("unused");
+    });
+    vi.stubGlobal("fetch", async () => {
+      if (!status) throw new TypeError("No <daemon>");
+      return Response.json({ error: "No <daemon>" }, { status });
+    });
+    const step = await confirm.run();
+    expect(step.done).toBeUndefined();
+    expect(step.focus).toBe("delete");
+    const out = view(step.state);
+    expect(out).toContain('value="Meter"');
+    expect(out).toContain(
+      'role="alert">Could not delete: No &#60;daemon&#62;</p>',
+    );
+    expect(out).toContain('data-act="delete">Delete project<');
+  });
+
+  it("never deletes on Enter, which saves", async () => {
+    const s = await editing([]);
+    // Enter presses the first submit button, so delete must not be one.
+    expect(view(s)).toMatch(/<button type="button"[^>]*data-act="delete"/);
+    const fetch = stub(known);
+    await editForm.submit(
+      edit(editForm.act(s, "add-path").state, {
+        "paths.0.path": "/work/meter",
+      }),
+    );
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/config"]);
+  });
+});
+
 describe("projectForm without a form to show", () => {
   const CANCEL = '<a class="link" href="#">Cancel</a>';
 
