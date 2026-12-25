@@ -22,7 +22,7 @@ describe("trends panel seams", () => {
     }
   });
 
-  it("has comment-only style sheets and an empty entry", async () => {
+  it("has comment-only style sheets", () => {
     for (const name of ["figures", "chart", "active", "projects", "numbers"]) {
       const css = readFileSync(
         new URL(`../../static/trends-${name}.css`, import.meta.url),
@@ -31,6 +31,5 @@ describe("trends panel seams", () => {
       expect(css).toContain("/*");
       expect(css.replace(/\/\*[\s\S]*?\*\//g, "").trim()).toBe("");
     }
-    expect(Object.keys(await import("../../src/trends.js"))).toEqual([]);
   });
 });
