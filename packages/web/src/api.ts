@@ -42,6 +42,7 @@ export type Config = {
   mascot: boolean;
   clients: Client[];
   projects: Project[];
+  ignoredPaths?: string[];
 };
 
 export type Session = {
@@ -193,6 +194,13 @@ export const assignPath = (path: string, projectId: string) =>
 
 export const readFolder = (path: string) =>
   post("/api/folder", { path }) as Promise<Folder>;
+
+export async function setIgnored(
+  path: string,
+  ignored: boolean,
+): Promise<void> {
+  await post("/api/ignore", { path, ignored });
+}
 
 export async function deleteProject(projectId: string): Promise<void> {
   await post("/api/delete", { projectId });

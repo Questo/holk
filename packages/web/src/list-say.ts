@@ -1,5 +1,6 @@
 import type { Client } from "./api.js";
-import { baseName, type Html, html, plural } from "./html.js";
+import { baseName, type Html, html, ignoreButton, plural } from "./html.js";
+import { looseNow } from "./list.js";
 import type { Say, State } from "./screen.js";
 
 type Row = Pick<Say, "words" | "pose" | "color"> & { action: Html };
@@ -25,7 +26,7 @@ function about(state: State, key: string): Row | null {
       words: `${hello}${baseName(id)} has AI sessions but no project.`,
       pose: "tilt",
       color: "",
-      action: link(`#project=${encodeURIComponent(id)}`, "Set up project"),
+      action: html`${link(`#project=${encodeURIComponent(id)}`, "Set up project")}${ignoreButton(id, true)}`,
     };
   }
 
@@ -101,8 +102,9 @@ function rest({ config, folders, foldersError }: State): Row {
   };
 }
 
-export function listSay(state: State): Say {
-  const { config, folders, picked, done } = state;
+export function listSay(read: State): Say {
+  const state = { ...read, folders: looseNow(read) };
+  const { config, folders, picked, done, doneKind } = state;
   // shortcut: a row key names a client, so a client's second bad token shows
   // after the first is fixed. Needs a key per connection in the contract.
   const queue = [
@@ -119,6 +121,20 @@ export function listSay(state: State): Say {
   }
   const { words, pose, color, action } = row ?? rest(state);
   const count = config.clients.flatMap(badTokens).length;
+  if (done && doneKind) {
+    // The focus of "Ignore" from the bubble goes to "Next".
+    const next =
+      doneKind === "ignored" &&
+      queue.length > 0 &&
+      html`<button type="button" class="button plain" data-pick="${queue[0]}">Next</button>`;
+    return {
+      words: done,
+      pose: "calm",
+      color: "",
+      count,
+      actions: html`${next}`,
+    };
+  }
   if (done)
     return { words: done, pose: "happy", color, count, actions: html`` };
 

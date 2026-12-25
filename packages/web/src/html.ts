@@ -26,6 +26,10 @@ export const plural = (n: number, word: string): string =>
 export const baseName = (path: string): string =>
   path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 
+/** "Ignore" or "Stop ignoring". The path names the button for screen readers. */
+export const ignoreButton = (path: string, ignored: boolean): Html =>
+  html`<button type="button" class="button plain" data-act="${ignored ? "ignore" : "unignore"}:${path}">${ignored ? "Ignore" : "Stop ignoring"}<span class="sr"> ${path}</span></button>`;
+
 export const COLORS: Record<string, string> = {
   Red: "#B23A2B",
   Blue: "#2A6DA6",

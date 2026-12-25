@@ -53,6 +53,17 @@
   font-size: 18px;
 }
 
+/* Ignored folders: a plain path and one button. Nothing to pick. */
+.rows.ignored li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+  cursor: auto;
+}
+.rows.ignored li:hover {
+  background: none;
+}
+
 /* A client's boxes hang on one pole. */
 .pole {
   margin-top: 34px;
@@ -136,6 +147,11 @@
   .need .side {
     grid-column: 2;
     text-align: left;
+  }
+  .rows.ignored li {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 6px;
   }
 }
 
