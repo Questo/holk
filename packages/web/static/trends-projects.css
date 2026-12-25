@@ -1,1 +1,64 @@
 /* The project table of the Trends page. */
+.projects table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.projects th,
+.projects td {
+  padding: 6px 10px 6px 0;
+  text-align: right;
+  vertical-align: top;
+}
+.projects th:nth-child(-n + 2),
+.projects td:nth-child(-n + 2) {
+  text-align: left;
+}
+.projects tbody tr {
+  border-top: 1px solid var(--line);
+}
+/* shortcut: some browsers drop table semantics with these displays; add ARIA roles if so. */
+@media (max-width: 860px) {
+  .projects table,
+  .projects tbody {
+    display: block;
+  }
+  .projects thead {
+    display: none;
+  }
+  .projects tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 6px 0;
+  }
+  .projects td {
+    padding: 0;
+  }
+  .projects .project {
+    font-weight: 600;
+  }
+  .projects .client {
+    flex-grow: 1;
+  }
+  /* Ends the first line. */
+  .projects .client::after {
+    content: "";
+  }
+  .projects tr::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+  .projects td[data-label] {
+    order: 2;
+    font-size: 13px;
+  }
+  .projects td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--soft);
+  }
+  /* The sign says it is a change, and the line fits 360 px. */
+  .projects td[data-label="Change"]::before {
+    content: "" / "Change ";
+  }
+}

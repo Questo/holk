@@ -1,1 +1,95 @@
 /* The chart and readout of the Trends page. */
+.chart .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+}
+.measure {
+  display: flex;
+  gap: 18px;
+}
+.measure button {
+  padding: 4px 0;
+}
+.measure [aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: 0 3px var(--ink);
+}
+.plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 6px;
+  font-size: 13px;
+}
+.axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 160px;
+  text-align: right;
+}
+.columns,
+.dates {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+.columns label {
+  min-width: 0;
+  cursor: pointer;
+}
+.columns svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+}
+.columns rect {
+  fill: var(--paint, var(--wood));
+}
+.columns input:checked + svg {
+  outline: 2px solid var(--ink);
+}
+.columns input:focus-visible + svg {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.columns .mark {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+}
+.columns input:checked ~ .mark {
+  background: var(--ink);
+}
+/* A label is wider than its column, so it runs into the empty ones. */
+.dates {
+  grid-column: 2;
+}
+.dates span {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.dates span:last-child {
+  justify-content: flex-end;
+}
+.readout {
+  margin-top: 12px;
+}
+.readout ul {
+  padding: 0;
+  list-style: none;
+}
+.readout li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.readout .kinds {
+  flex-basis: 100%;
+  font-size: 14px;
+}

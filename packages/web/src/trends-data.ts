@@ -227,6 +227,10 @@ export function bucketLabel(
   return `${weekday} ${Number(day)} ${month}`;
 }
 
+/** All four kinds of token. */
+export const tokensOf = (t: Sum): number =>
+  t.input + t.output + t.cacheWrite + t.cacheRead;
+
 export function signed(diff: number, format: (n: number) => string): string {
   const sign = diff > 0 ? "+" : diff < 0 ? "-" : "";
   return `${sign}${format(Math.abs(diff))}`;
