@@ -32,6 +32,8 @@ const BUS = {
 
 describe.skipIf(missing || process.platform !== "linux")(
   "keyring on a real gnome-keyring-daemon",
+  // The daemon now and then drops a call (D-Bus NoReply), seen on CI.
+  { retry: 2 },
   () => {
     let dir = "";
     // Only ever the private bus: never the user's keyring.

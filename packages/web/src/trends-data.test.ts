@@ -295,13 +295,16 @@ describe("loadTrends sums", () => {
 });
 
 describe("bucketLabel", () => {
-  const bucket = { from: at(12, 17), to: at(12, 18) };
+  const day = (month: number, date: number) =>
+    new Date(2026, month - 1, date).getTime();
 
   it("names the last bucket and dates the others", () => {
+    // Built here: beforeEach sets TZ, and the label is in local time.
+    const bucket = { from: day(12, 17), to: day(12, 18) };
     expect(bucketLabel(bucket, "days", true)).toBe("Today");
     expect(bucketLabel(bucket, "weeks", true)).toBe("This week");
     expect(bucketLabel(bucket, "days", false)).toBe("Thu 17 Dec");
-    expect(bucketLabel({ from: at(1, 5), to: 0 }, "weeks", false)).toBe(
+    expect(bucketLabel({ from: day(1, 5), to: 0 }, "weeks", false)).toBe(
       "Mon 5 Jan",
     );
   });
