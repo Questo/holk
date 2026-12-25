@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+draft
 
 ## Goal
 
@@ -27,6 +27,7 @@ this text, this text wins.
 | Session tokens and estimated cost, last 24 hours                                     | Web API, session totals                                                   |
 | Usage: tokens (in, out, cache write, cache read), cost, unpriced models, active time | Web API, `/api/usage`                                                     |
 | Assign action                                                                        | Web API, `POST /api/assign`                                               |
+| Ignore action                                                                        | Web API, `POST /api/ignore`; [SPEC 7](../SPEC.md#7-ai-usage-tracking)     |
 | Client names and colors, project names and colors, project list                      | [SPEC 10](../SPEC.md#10-configuration), Web API, `GET /api/config`        |
 | Mascot on or off                                                                     | SPEC 10, `mascot`, `GET /api/config`                                      |
 | Pull request items: kind, title, author, URL, time, repo                             | Web API, `GET /api/news`                                                  |
@@ -56,6 +57,7 @@ the `mascot` setting turns the owl off.
 |  | has waited   |  | [:] Meter portal  Working  NET-1856 now| + Unass.  0h10 $1 |
 |  | 19 minutes...|  | [:] Web shop      Working  KH-77    now|                  |
 |  | [Assign]     |  | [ ] Berth planner Idle     HAV-220  24m|                  |
+|  | [Ignore]     |  |                                        |                  |
 |  | [Next 1 of 7]|  | > Ended in the last 24 hours (2)       |                  |
 |  '--------------'  |                                        |                  |
 +--------------------+----------------------------------------+------------------+
@@ -73,7 +75,8 @@ From 861 to 1240 px, Usage moves below Sessions. The nesting box stays at the le
 | h(o)lk   Dashboard  Clients & proj.  |
 |  /^^^\   csv-cleanup has waited      |
 |  |OWL| < 19 minutes. Which project?  |
-|  '---'   [Assign] [Next 1 of 7]      |
+|  '---'   [Assign] [Ignore]           |
+|          [Next 1 of 7]               |
 | 7 things need you                    |
 | [!] csv-cleanup  Unassigned   19 min |
 |     Waiting  main                    |
@@ -153,7 +156,8 @@ The small box differs by what is in the hole, and always has a word beside it:
 | Row in the bubble               | Text                                                                                                         | Actions                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------- |
 | Waiting session                 | "{project} has waited for you for {time}."                                                                   | "Copy path"                      |
-| Waiting, unassigned             | "{directory} has waited {time}. Which project is it?"                                                        | Assign list                      |
+| Waiting, unassigned             | "{directory} has waited {time}. Which project is it?"                                                        | Assign list, "Ignore"            |
+| Just ignored                    | "Done. I no longer show or count {directory}. You can undo this on Clients & projects."                      | none                             |
 | Just assigned                   | "Done. {directory} now belongs to {project}."                                                                | none                             |
 | Just assigned, no pull requests | "Done. {directory} now belongs to {project}. I can't read pull requests there, so I only count your AI use." | none                             |
 | Review requested                | "{author} wants your review of “{title}”."                                                                   | "Open pull request", "Mark read" |
@@ -165,7 +169,8 @@ The small box differs by what is in the hole, and always has a word beside it:
 | No projects                     | "Hi, I'm Pellet. Pick a folder, and I'll read the project from its git remote."                              | "Add your first project"         |
 
 "Next" follows the actions when there is another row to show. A session that is
-unassigned always gets the Assign list instead of "Copy path". A read item has no
+unassigned always gets the Assign list and "Ignore" instead of "Copy path". "Ignore" is a
+plain secondary button, never filled with lamp. A read item has no
 "Mark read".
 
 | Pose        | When                                        |
@@ -177,20 +182,20 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
 
 ## States
 
-| State                     | What shows                                                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading                   | Headline "Looking..." Section titles with 3 blank rows. The hole is dark and the bubble is hidden. No spinner.                                            |
-| Updating (poll every 2 s) | Rows change in place. Focus, open sections and scroll stay.                                                                                               |
-| Nothing needs you         | Headline "All quiet". The hole is dark and the paint is bare wood. "Needs you" shows one line of text. Sessions and usage as normal.                      |
-| No sessions               | Line of text in "Sessions".                                                                                                                               |
-| No usage in range         | "No usage in this period." The range buttons stay.                                                                                                        |
-| New install, no projects  | Headline "No projects yet". Pellet greets and links to "Clients & projects". Sessions still show, as Unassigned. The Assign list is replaced by the link. |
-| Daemon unreachable        | Banner above the headline. Last data stays, with the time it was read. Actions are disabled. Owl is idle. Polling continues.                              |
-| One request fails         | The message shows in that section only. The headline must not say "All quiet", nor Pellet "Nothing needs you", if sessions or events failed.              |
-| Unassigned session        | Normal row. The name is the directory, with "Unassigned" beside it. The box is bare wood. No warning color.                                               |
-| Unassigned usage          | A row like a client row, last.                                                                                                                            |
-| No price                  | Cost shows "no price" when `cost` is `null`. With `unpricedModels` and a cost, the cost gets "+" and a text note lists the models.                        |
-| No ticket                 | "No ticket".                                                                                                                                              |
+| State                     | What shows                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading                   | Headline "Looking..." Section titles with 3 blank rows. The hole is dark and the bubble is hidden. No spinner.                                                            |
+| Updating (poll every 2 s) | Rows change in place. Focus, open sections and scroll stay.                                                                                                               |
+| Nothing needs you         | Headline "All quiet". The hole is dark and the paint is bare wood. "Needs you" shows one line of text. Sessions and usage as normal.                                      |
+| No sessions               | Line of text in "Sessions".                                                                                                                                               |
+| No usage in range         | "No usage in this period." The range buttons stay.                                                                                                                        |
+| New install, no projects  | Headline "No projects yet". Pellet greets and links to "Clients & projects". Sessions still show, as Unassigned. The Assign list is replaced by the link; "Ignore" stays. |
+| Daemon unreachable        | Banner above the headline. Last data stays, with the time it was read. Actions are disabled. Owl is idle. Polling continues.                                              |
+| One request fails         | The message shows in that section only. The headline must not say "All quiet", nor Pellet "Nothing needs you", if sessions or events failed.                              |
+| Unassigned session        | Normal row. The name is the directory, with "Unassigned" beside it. The box is bare wood. No warning color.                                                               |
+| Unassigned usage          | A row like a client row, last.                                                                                                                                            |
+| No price                  | Cost shows "no price" when `cost` is `null`. With `unpricedModels` and a cost, the cost gets "+" and a text note lists the models.                                        |
+| No ticket                 | "No ticket".                                                                                                                                                              |
 
 ## Interactions
 
@@ -205,11 +210,18 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
   `POST /api/assign` at once. Holk fills in the pull request connection from the git
   remote when it can ([Clients & projects](clients.md#interactions) lists when it
   cannot). A wrong choice is corrected on "Clients & projects".
+- **Ignore:** a plain secondary button (never lamp-filled, also in the bubble) after the
+  Assign list, only for a directory with no project. It
+  calls `POST /api/ignore` at once, with no confirm, because it can be undone on
+  [Clients & projects](clients.md#interactions). The directory's sessions and usage then
+  leave the page. From the bubble, focus goes to "Next", or to the headline if there is
+  none. From the usage list, it goes to the next directory's Assign list, else the
+  "Unassigned" row, else the chosen range button.
 - **Usage range:** Today (from local midnight), 7 days, 30 days. The browser remembers it.
 - **Usage row:** client opens projects, project opens tickets. An open row shows the
   four token counts.
 - **Unassigned usage row:** opens the directories with no project in the same range
-  (from `/api/sessions`), each with the Assign list.
+  (from `/api/sessions`), each with the Assign list and "Ignore".
 - **Active time:** each level comes from its own `groupBy` request. Never add rows up:
   time overlaps ([SPEC 7](../SPEC.md#7-ai-usage-tracking)). Tokens and cost may be
   added for the total. The total shows no active time.
@@ -229,7 +241,7 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
 | Section titles            | "Sessions", "Usage" (the headline is the title of "Needs you")                                      |
 | Disclosures               | "Earlier news ({n})", "Ended in the last 24 hours ({n})"                                            |
 | Item kinds                | "Review requested", "Comment on your PR", "Reply to you", "Mention", "Approved", "Changes rejected" |
-| Buttons                   | "Mark read", "Copy path", "Open pull request", "Next"                                               |
+| Buttons                   | "Mark read", "Copy path", "Open pull request", "Next", "Ignore"                                     |
 | Assign list, first choice | "Assign to project"                                                                                 |
 | Bubble position           | "{i} of {n}"                                                                                        |
 | Copy path, done / failed  | "Copied" / "Could not copy the path."                                                               |
@@ -246,6 +258,7 @@ unassigned always gets the Assign list instead of "Copy path". A read item has n
 | What they did             | "commented on", "replied to you on", "mentioned you in", "approved", "rejected"                     |
 | Section failed            | "Could not load {section}: {error}"                                                                 |
 | Assign failed             | "Could not assign: {error}"                                                                         |
+| Ignore failed             | "Could not ignore: {error}"                                                                         |
 
 Singular forms apply when a count is 1. The text is the same with the owl on or off.
 
@@ -265,6 +278,7 @@ or, unassigned, "{directory} is waiting. Which project is it?"
   text "unread".
 - "Next" keeps focus, and the new bubble text is announced politely. A poll does not
   move focus.
+- "Ignore" names its directory for screen readers, for example "Ignore csv-cleanup".
 - Focus order: header, bubble actions, Needs you, Sessions, Usage. It matches the DOM
   order in every width. Focus ring is 3 px in the text color.
 - The headline is the `h1`. Only the bubble text is a live region, and a new time in the
