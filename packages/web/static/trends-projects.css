@@ -28,7 +28,7 @@
   .projects tbody tr {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 12px;
+    gap: 0 8px;
     padding: 6px 0;
   }
   .projects td {
@@ -51,10 +51,14 @@
   }
   .projects td[data-label] {
     order: 2;
-    font-size: 14px;
+    font-size: 13px;
   }
   .projects td[data-label]::before {
     content: attr(data-label) " ";
     color: var(--soft);
+  }
+  /* The sign says it is a change, and the line fits 360 px. */
+  .projects td[data-label="Change"]::before {
+    content: "" / "Change ";
   }
 }

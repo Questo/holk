@@ -16,7 +16,10 @@ export function activeView({ trends, picked }: View): Html {
     const data = paint && html` data-paint="${paint}"`;
     const cols = c.buckets.map((b, i) => {
       if (!b?.activeMs) return false;
-      const height = Math.round((b.activeMs / max) * HEIGHT * 100) / 100;
+      // At least 1 unit, so a few minutes still show.
+      const height =
+        b.activeMs &&
+        Math.max(1, Math.round((b.activeMs / max) * HEIGHT * 100) / 100);
       return html`<rect class="column" x="${i * 10 + 1}" y="${HEIGHT - height}" width="8" height="${height}"${data}/>`;
     });
     return html`<li><span class="swatch"${data}></span><span class="name">${c.name}</span><svg viewBox="0 0 ${buckets.length * 10} 32" preserveAspectRatio="none" aria-hidden="true">${cols}<rect class="mark" x="${picked * 10}" y="29" width="10" height="3"/></svg><span class="now"><span class="sr">${period} </span>${formatDuration(c.now?.activeMs ?? 0)}</span>${before && html`<span class="before soft"><span class="sr">before </span>${formatDuration(c.before?.activeMs ?? 0)}</span>`}</li>`;

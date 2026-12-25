@@ -48,9 +48,6 @@
 }
 .columns rect {
   fill: var(--paint, var(--wood));
-  stroke: var(--page);
-  stroke-width: 2px;
-  vector-effect: non-scaling-stroke;
 }
 .columns input:checked + svg {
   outline: 2px solid var(--ink);

@@ -68,9 +68,12 @@ function columns(view: View): Html {
     const rects = parts.map(({ client, usage }) => {
       const height = (amount(usage, measure) / top) * 100;
       if (!height) return false;
+      // A 2 px gap (1.25 units of 160 px) under all but the lowest segment,
+      // and at least 1 px so little usage still shows.
+      const gap = y < 100 ? 1.25 : 0;
       y -= height;
       const paint = COLORS[client.color];
-      return html`<rect x="0" y="${y.toFixed(2)}" width="10" height="${height.toFixed(2)}"${paint && html` data-paint="${paint}"`}/>`;
+      return html`<rect x="0" y="${y.toFixed(2)}" width="10" height="${Math.max(height - gap, 0.625).toFixed(2)}"${paint && html` data-paint="${paint}"`}/>`;
     });
     const usage = parts.length
       ? total(
