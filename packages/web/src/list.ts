@@ -1,5 +1,12 @@
 import type { Client, Project } from "./api.js";
-import { baseName, type Html, html, nestBox, plural } from "./html.js";
+import {
+  baseName,
+  type Html,
+  html,
+  ignoreButton,
+  nestBox,
+  plural,
+} from "./html.js";
 import type { LooseFolder, State } from "./screen.js";
 
 function ago(time: number): string {
@@ -36,7 +43,7 @@ const folderItem = (f: LooseFolder, picked: string | null) =>
     baseName(f.path),
     nestBox("", false),
     html`<p class="soft">${f.path}</p>`,
-    html`<a class="button plain" href="#project=${encodeURIComponent(f.path)}">Set up project<span class="sr"> for ${baseName(f.path)}</span></a><p class="soft">Last session ${ago(f.lastTime)}</p>`,
+    html`<a class="button plain" href="#project=${encodeURIComponent(f.path)}">Set up project<span class="sr"> for ${baseName(f.path)}</span></a> ${ignoreButton(f.path, true)}<p class="soft">Last session ${ago(f.lastTime)}</p>`,
   );
 
 function projectItem(p: Project, client: Client, picked: string | null) {
@@ -91,11 +98,34 @@ function clientList(client: Client, state: State): Html {
   )}${projects.map((p) => projectItem(p, client, state.picked))}</ul>`;
 }
 
+/** The folders may be older than the config, so the ignored ones are dropped here. */
+export const looseNow = ({ folders, config }: State): LooseFolder[] =>
+  folders.filter(
+    ({ path }) =>
+      !(config.ignoredPaths ?? []).some(
+        (p) =>
+          path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}\\`),
+      ),
+  );
+
+/** `readFor` is the ignored list, as JSON, at the last read of the folders. */
+export const staleFolders = (
+  readFor: string | undefined,
+  { ignoredPaths = [] }: State["config"],
+): boolean => readFor !== JSON.stringify(ignoredPaths);
+
 export function listView(state: State): Html {
-  const { folders, foldersError, picked } = state;
+  const { foldersError, picked, ignoreError } = state;
+  const folders = looseNow(state);
+  const failed = (ignored: boolean) =>
+    ignoreError?.ignored === ignored && html`<p>${ignoreError.message}</p>`;
   const loose =
     folders.length || foldersError
-      ? html`<h2>Folders without a project${folders.length ? html` <small>${folders.length}</small>` : ""}</h2>${foldersError ? html`<p>${foldersError}</p>` : ""}<ul class="rows">${folders.map((f) => folderItem(f, picked))}</ul>`
+      ? html`<h2>Folders without a project${folders.length ? html` <small>${folders.length}</small>` : ""}</h2>${foldersError ? html`<p>${foldersError}</p>` : ""}${failed(true)}<ul class="rows">${folders.map((f) => folderItem(f, picked))}</ul>`
       : "";
-  return html`<div class="title"><h1 tabindex="-1">Clients &amp; projects</h1><a class="button strong" id="add" href="#add">Add project</a></div>${loose}${state.config.clients.map((c) => clientList(c, state))}`;
+  const paths = state.config.ignoredPaths ?? [];
+  const ignored = paths.length
+    ? html`<h2>Ignored folders <small>${paths.length}</small></h2>${failed(false)}<ul class="rows ignored">${paths.map((path) => html`<li><span>${path}</span>${ignoreButton(path, false)}</li>`)}</ul>`
+    : "";
+  return html`<div class="title"><h1 tabindex="-1">Clients &amp; projects</h1><a class="button strong" id="add" href="#add">Add project</a></div>${loose}${state.config.clients.map((c) => clientList(c, state))}${ignored}`;
 }

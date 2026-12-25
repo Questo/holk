@@ -35,6 +35,10 @@ export type State = {
   picked: string | null;
   /** What was just saved, or "". */
   done: string;
+  /** Set when `done` tells about an ignore change. */
+  doneKind?: "ignored" | "stopped";
+  /** A failed "Ignore" (`ignored` true) or "Stop ignoring". */
+  ignoreError?: { ignored: boolean; message: string };
 };
 
 export type Say = {

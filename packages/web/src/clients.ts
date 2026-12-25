@@ -6,7 +6,8 @@ import { fresh, put, quoted, setPaint } from "./dom.js";
 import { folderStep } from "./folder-step.js";
 import { footView, guideView } from "./guide.js";
 import { html } from "./html.js";
-import { listView } from "./list.js";
+import { changeIgnore, focusAfter } from "./ignore.js";
+import { listView, looseNow, staleFolders } from "./list.js";
 import { listSay } from "./list-say.js";
 import { editForm, projectForm } from "./project-form.js";
 import type { Form, Say, State, Step } from "./screen.js";
@@ -51,6 +52,7 @@ let saveError = "";
 let reads = 0;
 let applied = 0;
 let pending = 0;
+let foldersFor: string | undefined; // The ignored list the folders were read for.
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const work = $("work");
@@ -149,6 +151,8 @@ async function read(all: boolean): Promise<void> {
     applied = mine;
     online = true;
     readError = "";
+    // A failed or dropped read leaves this behind, so the poll reads again.
+    if (found?.folders) foldersFor = JSON.stringify(config.ignoredPaths ?? []);
     state = {
       sessions: [],
       folders: [],
@@ -208,6 +212,7 @@ async function navigate(): Promise<void> {
   const form = forms[route.screen];
   screen = { name: "opening" };
   state.done = "";
+  state.ignoreError = undefined;
   const step = await form.open(route.arg, state);
   if (mine !== turn) return;
   if (!step) {
@@ -242,6 +247,7 @@ async function saved(done: NonNullable<Step<unknown>["done"]>): Promise<void> {
   if (!state || mine !== turn) return;
   state.done = done.message;
   state.picked = done.rowKey;
+  state.doneKind = undefined;
   // Back must not return to the saved form.
   dropHash();
   showList(done.rowKey);
@@ -299,6 +305,39 @@ async function setMascot(box: HTMLInputElement): Promise<void> {
   status();
 }
 
+let ignoring = false;
+
+async function toggleIgnore(
+  path: string,
+  ignored: boolean,
+  fromBubble: boolean,
+): Promise<void> {
+  if (ignoring || !online || !state) return;
+  ignoring = true;
+  const mine = turn;
+  const shown = { ...state, folders: looseNow(state) };
+  const focus = focusAfter(shown, path, ignored, fromBubble);
+  try {
+    const change = await changeIgnore(path, ignored);
+    // A failure may mean that the daemon is away, so only the config is read.
+    await read(!change.ignoreError);
+    if (mine !== turn || screen.name !== "list") return;
+    Object.assign(state, change);
+    draw();
+    if (change.ignoreError) return;
+    const target = focus.next
+      ? $("answers").querySelector<HTMLElement>("[data-pick]")
+      : focus.act
+        ? work.querySelector<HTMLElement>(quoted("data-act", focus.act))
+        : null;
+    if (target) target.focus();
+    else if (!focusRow(focus.row ?? null))
+      work.querySelector<HTMLElement>('[href="#add"]')?.focus();
+  } finally {
+    ignoring = false;
+  }
+}
+
 // ---- Events
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -348,7 +387,10 @@ document.addEventListener("click", (event) => {
   const action = target.closest<HTMLElement>("[data-act]")?.dataset.act;
   if (action !== undefined) {
     event.preventDefault();
-    void act(action);
+    const [, verb, path] = /^(ignore|unignore):(.*)$/s.exec(action) ?? [];
+    if (screen.name === "list" && path !== undefined)
+      void toggleIgnore(path, verb === "ignore", $("answers").contains(target));
+    else void act(action);
     return;
   }
   if (screen.name !== "list" || !state) return;
@@ -377,7 +419,7 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   // On a form, only look for the daemon to come back.
   if (document.hidden || pending || (screen.name !== "list" && online)) return;
-  void refresh(!state || !online);
+  void refresh(!state || !online || staleFolders(foldersFor, state.config));
 }, 2000);
 
 drawGuide();

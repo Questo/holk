@@ -51,6 +51,28 @@ describe("listSay queue", () => {
     expect(say.count).toBe(2);
   });
 
+  it("leaves ignored folders out", () => {
+    const base = state();
+    const say = listSay({
+      ...base,
+      config: { ...base.config, ignoredPaths: ["/o/dot"] },
+      picked: "folder:/o/dot",
+    });
+    expect(say.words).not.toContain("dot");
+    expect(say.actions.text).not.toContain("/o/dot");
+  });
+
+  it("skips an ignored folder that was read before it was ignored", () => {
+    const base = state({ folders: [folder("/o/dot"), folder("/w/csv")] });
+    const say = listSay({
+      ...base,
+      config: { ...base.config, ignoredPaths: ["/o/dot"] },
+      picked: "folder:/o/dot",
+    });
+    expect(say.words).toContain("csv");
+    expect(say.actions.text).not.toContain("/o/dot");
+  });
+
   it("shows loose folders when no token is wrong", () => {
     const say = listSay(state({ folders: s.folders }));
     expect(say.words).toContain("csv");
@@ -118,6 +140,13 @@ describe("listSay rows", () => {
     });
     expect(say.actions.text).toContain(
       'href="#project=%2Fw%2Fmy%20app">Set up project<',
+    );
+  });
+
+  it("offers to ignore a folder with a plain button", () => {
+    const say = listSay(state({ folders: [folder("/w/my app")] }));
+    expect(say.actions.text).toContain(
+      '<button type="button" class="button plain" data-act="ignore:/w/my app">Ignore<span class="sr"> /w/my app</span></button>',
     );
   });
 
@@ -197,6 +226,29 @@ describe("listSay done", () => {
       color: "#111111",
       count: 1,
     });
+    expect(say.actions.text).toBe("");
+  });
+});
+
+describe("listSay after an ignore change", () => {
+  const said = (doneKind: "ignored" | "stopped", ...paths: string[]) =>
+    listSay(state({ folders: paths.map(folder), done: "Done. x", doneKind }));
+
+  it("stays calm and offers Next after Ignore", () => {
+    const say = said("ignored", "/w/b");
+    expect(say).toMatchObject({ words: "Done. x", pose: "calm", color: "" });
+    expect(say.actions.text).toBe(
+      '<button type="button" class="button plain" data-pick="folder:/w/b">Next</button>',
+    );
+  });
+
+  it("has no Next when the queue is empty", () => {
+    expect(said("ignored").actions.text).toBe("");
+  });
+
+  it("stays calm with no action after Stop ignoring", () => {
+    const say = said("stopped", "/w/b");
+    expect(say).toMatchObject({ words: "Done. x", pose: "calm" });
     expect(say.actions.text).toBe("");
   });
 });

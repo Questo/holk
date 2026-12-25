@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client, Project } from "./api.js";
-import { listView } from "./list.js";
+import { listView, staleFolders } from "./list.js";
 import type { State } from "./screen.js";
 
 const NOW = 1_800_000_000_000;
@@ -29,10 +29,15 @@ const shop: Project = {
 const view = ({
   clients = [] as Client[],
   projects = [] as Project[],
+  ignoredPaths = undefined as string[] | undefined,
   ...rest
-}: Partial<State> & { clients?: Client[]; projects?: Project[] } = {}) =>
+}: Partial<State> & {
+  clients?: Client[];
+  projects?: Project[];
+  ignoredPaths?: string[];
+} = {}) =>
   listView({
-    config: { mascot: true, clients, projects },
+    config: { mascot: true, clients, projects, ignoredPaths },
     sessions: [],
     folders: [],
     foldersError: "",
@@ -94,6 +99,82 @@ describe("listView", () => {
     expect(li).toContain('href="#project=%2Fs%2F%3Ccsv%3E%20tools"');
     expect(words(li)).toContain("Set up project for &#60;csv&#62; tools");
     expect(text).not.toContain("<csv>");
+  });
+
+  it("gives each loose folder an Ignore button that names its path", () => {
+    const li = row(
+      view({ folders: [folder("/s/<a>")] }),
+      "folder:/s/&#60;a&#62;",
+    );
+    expect(li).toContain(
+      '<button type="button" class="button plain" data-act="ignore:/s/&#60;a&#62;">Ignore<span class="sr"> /s/&#60;a&#62;</span></button>',
+    );
+  });
+
+  it("lists ignored folders last, with a count, plain paths and Stop ignoring", () => {
+    const text = view({ clients: [acme], ignoredPaths: ["/o/<dot>", "/o/b"] });
+    expect(words(text)).toContain("Ignored folders 2 /o/&#60;dot&#62;");
+    expect(text).toContain(
+      '<button type="button" class="button plain" data-act="unignore:/o/&#60;dot&#62;">Stop ignoring<span class="sr"> /o/&#60;dot&#62;</span></button>',
+    );
+    const section = text.slice(text.indexOf("Ignored folders"));
+    expect(section).not.toMatch(/data-row|data-pick|<svg/);
+    expect(text.indexOf('data-row="client:acme"')).toBeLessThan(
+      text.indexOf("Ignored folders"),
+    );
+  });
+
+  it("shows ignored folders on a new install without sessions", () => {
+    expect(words(view({ ignoredPaths: ["/o/a"] }))).toContain(
+      "Ignored folders 1 /o/a",
+    );
+  });
+
+  it.each([[undefined], [[]]])("hides the ignored section for %j", (paths) => {
+    expect(view({ ignoredPaths: paths })).not.toContain("Ignored folders");
+  });
+
+  it.each([
+    [true, "Folders without a project 1", "Ignored folders"],
+    [false, "Ignored folders 1", undefined],
+  ])(
+    "shows a failure, ignored %s, in its section and keeps the row",
+    (ignored, heading, after) => {
+      const text = words(
+        view({
+          folders: [folder("/a")],
+          ignoredPaths: ["/o"],
+          ignoreError: { ignored, message: "Could not <x>" },
+        }),
+      );
+      const section = text.slice(
+        text.indexOf(heading),
+        after ? text.indexOf(after) : undefined,
+      );
+      expect(section).toContain("Could not &#60;x&#62;");
+      expect(text.match(/Could not/g)).toHaveLength(1);
+      expect(section).toContain(ignored ? "/a" : "/o");
+    },
+  );
+
+  it("does not list a folder that is ignored, or inside an ignored one", () => {
+    const text = view({
+      folders: ["/o", "/o/sub", "C:\\o\\sub", "/other"].map((p) => folder(p)),
+      ignoredPaths: ["/o", "C:\\o"],
+    });
+    expect([...text.matchAll(/data-row="([^"]*)"/g)].map((m) => m[1])).toEqual([
+      "folder:/other",
+    ]);
+    expect(words(text)).toContain("Folders without a project 1");
+  });
+
+  it("knows when the folders were read for another ignored list", () => {
+    const config = { mascot: true, clients: [], projects: [] };
+    const now = { ...config, ignoredPaths: ["/a"] };
+    expect(staleFolders("[]", now)).toBe(true);
+    expect(staleFolders(undefined, config)).toBe(true);
+    expect(staleFolders('["/a"]', now)).toBe(false);
+    expect(staleFolders("[]", config)).toBe(false);
   });
 
   it.each([
