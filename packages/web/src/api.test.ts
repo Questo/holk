@@ -52,6 +52,15 @@ describe("requests", () => {
     );
   });
 
+  it("reads the usage rows up to a time", async () => {
+    const fetch = reply('{"rows":[]}');
+    await getUsage(1, "client", 2);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/usage?from=1&groupBy=client&to=2",
+      undefined,
+    );
+  });
+
   it("posts an assignment", async () => {
     const answer = {
       path: "/a",

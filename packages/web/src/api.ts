@@ -178,8 +178,10 @@ export async function getSessions(from: number): Promise<Session[]> {
 export async function getUsage(
   from: number,
   groupBy: GroupBy,
+  to?: number,
 ): Promise<UsageRow[]> {
-  const body = await send(`/api/usage?from=${from}&groupBy=${groupBy}`);
+  const end = to === undefined ? "" : `&to=${to}`;
+  const body = await send(`/api/usage?from=${from}&groupBy=${groupBy}${end}`);
   return (body as { rows: UsageRow[] }).rows;
 }
 
