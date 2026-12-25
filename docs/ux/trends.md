@@ -16,14 +16,14 @@ The [SPEC](../SPEC.md) asks for this page (Goals). The data needs no new API fie
 
 A bucket is one local day (30 days) or one local week from Monday (12 weeks).
 
-| Item                                                     | Source                                                                                  |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Cost, tokens, unpriced models per client per bucket      | [SPEC 5, Web API](../SPEC.md#web-api), `/api/usage?groupBy=client`, one request a bucket |
-| Active time per client per bucket                        | The same requests, `activeMs` ([SPEC 7](../SPEC.md#7-ai-usage-tracking))                |
-| Cost, tokens, active time per project, this period       | Web API, `/api/usage?groupBy=project` over the period                                   |
-| The same for the period before                           | The same, over the earlier period                                                       |
-| Client totals of active time, both periods               | `/api/usage?groupBy=client` over each period                                            |
-| Client and project names and colors                      | [SPEC 10](../SPEC.md#10-configuration), `GET /api/config`                               |
+| Item                                                | Source                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Cost, tokens, unpriced models per client per bucket | [SPEC 5, Web API](../SPEC.md#web-api), `/api/usage?groupBy=client`, one request a bucket |
+| Active time per client per bucket                   | The same requests, `activeMs` ([SPEC 7](../SPEC.md#7-ai-usage-tracking))                 |
+| Cost, tokens, active time per project, this period  | Web API, `/api/usage?groupBy=project` over the period                                    |
+| The same for the period before                      | The same, over the earlier period                                                        |
+| Client totals of active time, both periods          | `/api/usage?groupBy=client` over each period                                             |
+| Client and project names and colors                 | [SPEC 10](../SPEC.md#10-configuration), `GET /api/config`                                |
 
 Rules:
 
@@ -77,12 +77,12 @@ client totals move under the name, and the project table drops to two lines a ro
 
 ### Blocks
 
-| Block                  | Question                               | Drawn as                                                          |
-| ---------------------- | -------------------------------------- | ----------------------------------------------------------------- |
-| Two figures            | Up or down?                            | Text                                                              |
-| Per day (or per week)  | When, how much, and for whom?          | Columns, stacked by client, client colors                         |
-| Active time per client | Whose work is taking more of my time?  | One small column row per client, one shared scale, client color   |
-| Projects               | What caused the change?                | Table, sorted by the size of the cost change (tokens if no price) |
+| Block                  | Question                              | Drawn as                                                          |
+| ---------------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| Two figures            | Up or down?                           | Text                                                              |
+| Per day (or per week)  | When, how much, and for whom?         | Columns, stacked by client, client colors                         |
+| Active time per client | Whose work is taking more of my time? | One small column row per client, one shared scale, client color   |
+| Projects               | What caused the change?               | Table, sorted by the size of the cost change (tokens if no price) |
 
 Columns are plain `div` or SVG rectangles. No chart library.
 
@@ -98,19 +98,19 @@ Columns are plain `div` or SVG rectangles. No chart library.
 
 ## States
 
-| State                          | What shows                                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Loading                        | Title and range buttons. "Reading {n} of {m} days..." in place of the blocks. No half-drawn chart.  |
-| No usage in either period      | "No usage in this period." The range buttons stay.                                                  |
-| No earlier usage               | No change figures. "No earlier data to compare with." The "before" and "Change" columns are hidden. |
-| No price for any model         | "Tokens" is chosen. "Cost" shows the no-price text. Cost figures and columns say "no price".        |
-| Some models have no price      | Costs get "+", with a note that lists the models, as on the dashboard.                              |
-| Day or week with no usage      | No column, but its radio stays. The readout says "No usage".                                                             |
-| Current day or week            | The last column, labelled "Today" or "This week". The readout adds "so far".                        |
-| Unassigned                     | A client like the others, last, in `wood`. In the table, project "Unassigned" with client "-".      |
-| No projects yet                | All usage is "Unassigned". A line links to "Clients & projects".                                    |
-| A request fails                | "Could not load trends: {error}" and "Try again". No partial chart: a gap would look like no work.  |
-| Daemon unreachable             | Banner as on the dashboard. Data already shown stays.                                               |
+| State                     | What shows                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| Loading                   | Title and range buttons. "Reading {n} of {m} days..." in place of the blocks. No half-drawn chart.  |
+| No usage in either period | "No usage in this period." The range buttons stay.                                                  |
+| No earlier usage          | No change figures. "No earlier data to compare with." The "before" and "Change" columns are hidden. |
+| No price for any model    | "Tokens" is chosen. "Cost" shows the no-price text. Cost figures and columns say "no price".        |
+| Some models have no price | Costs get "+", with a note that lists the models, as on the dashboard.                              |
+| Day or week with no usage | No column, but its radio stays. The readout says "No usage".                                        |
+| Current day or week       | The last column, labelled "Today" or "This week". The readout adds "so far".                        |
+| Unassigned                | A client like the others, last, in `wood`. In the table, project "Unassigned" with client "-".      |
+| No projects yet           | All usage is "Unassigned". A line links to "Clients & projects".                                    |
+| A request fails           | "Could not load trends: {error}" and "Try again". No partial chart: a gap would look like no work.  |
+| Daemon unreachable        | Banner as on the dashboard. Data already shown stays.                                               |
 
 The page reads on open, on a range change and when the tab is shown again. It does not
 poll every 2 seconds: past days do not change while the user looks.
@@ -132,20 +132,20 @@ poll every 2 seconds: past days do not change while the user looks.
 
 ## Copy
 
-| Where                | Text                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------- |
-| Page title, nav      | "Trends"                                                                                 |
-| Range                | "30 days", "12 weeks"                                                                    |
-| Block titles         | "Per day" / "Per week", "Active time per client", "Projects, biggest change first"       |
-| Measure              | "Cost", "Tokens"                                                                         |
-| Figures              | "{cost} estimated", "{n} tokens", "{change} compared with the {range} before ({before})" |
-| Table headings       | "Project", "Client", "Cost", "Change", "Active", "before"                                |
-| Disclosure           | "Show the numbers per day" / "Show the numbers per week"                                 |
-| Empty                | "No usage in this period."                                                               |
-| No earlier data      | "No earlier data to compare with."                                                       |
-| No price             | "No model has a price. Add prices in config.json to see cost."                           |
-| Loading              | "Reading {n} of {m} days..." / "... weeks..."                                            |
-| Failed               | "Could not load trends: {error}", "Try again"                                            |
+| Where           | Text                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| Page title, nav | "Trends"                                                                                 |
+| Range           | "30 days", "12 weeks"                                                                    |
+| Block titles    | "Per day" / "Per week", "Active time per client", "Projects, biggest change first"       |
+| Measure         | "Cost", "Tokens"                                                                         |
+| Figures         | "{cost} estimated", "{n} tokens", "{change} compared with the {range} before ({before})" |
+| Table headings  | "Project", "Client", "Cost", "Change", "Active", "before"                                |
+| Disclosure      | "Show the numbers per day" / "Show the numbers per week"                                 |
+| Empty           | "No usage in this period."                                                               |
+| No earlier data | "No earlier data to compare with."                                                       |
+| No price        | "No model has a price. Add prices in config.json to see cost."                           |
+| Loading         | "Reading {n} of {m} days..." / "... weeks..."                                            |
+| Failed          | "Could not load trends: {error}", "Try again"                                            |
 
 ## Accessibility
 

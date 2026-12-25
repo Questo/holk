@@ -21,7 +21,7 @@ changing this file first.
 | `line`  | Decorative rules                                                            | `#c3d2d6` | `#2a3c47` |
 | `lamp`  | "Needs you", main bubble button, "Working" eyes, logo "o"                   | `#ffc545` | `#ffc545` |
 | `dark`  | Text on lamp, unlit hole in the small box                                   | `#1c1510` | `#1c1510` |
-| `wood`  | Unassigned box and chart columns                                                             | `#b98a52` | `#96703f` |
+| `wood`  | Unassigned box and chart columns                                            | `#b98a52` | `#96703f` |
 | `roof`  | Roof, perch, cord, boards on an ended box                                   | `#3a2c22` | `#594436` |
 | `hole`  | Unlit hole in the large box                                                 | `#3b2d22` | `#3b2d22` |
 | `count` | Count in the unlit hole, mascot off                                         | `#f4e3c4` | `#f4e3c4` |
