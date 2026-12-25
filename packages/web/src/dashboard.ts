@@ -73,10 +73,17 @@ const text = (err: unknown) => (err instanceof Error ? err.message : `${err}`);
 
 // ---- DOM
 
+/** A select that "Ignore" focused and nobody has touched: its list is shut. */
+let parked: string | null = null;
+
 /** A redraw would close the list of a select in use. */
 function inUse(box: HTMLElement): boolean {
   const active = document.activeElement;
-  return active instanceof HTMLSelectElement && box.contains(active);
+  return (
+    active instanceof HTMLSelectElement &&
+    active.name !== parked &&
+    box.contains(active)
+  );
 }
 
 function panel(id: string, content: Html): void {
@@ -325,11 +332,13 @@ async function ignore(path: string, fromBubble: boolean): Promise<void> {
     saves++;
     Object.assign(dash, dropDirectory(dash, path));
     draw();
-    const focus = () =>
-      targets
+    const focus = () => {
+      const el = targets
         .map((s) => document.querySelector<HTMLElement>(s))
-        .find((el) => el !== null)
-        ?.focus();
+        .find((el) => el !== null);
+      el?.focus();
+      parked = el?.getAttribute("name") ?? null;
+    };
     focus(); // At once: the clicked button is gone.
     const focused = document.activeElement;
     // Reads on their way are dropped (`saves`), so wait and read again.
@@ -385,6 +394,10 @@ async function setMascot(box: HTMLInputElement): Promise<void> {
 }
 
 // ---- Events
+
+// The user's own input may open the list, so redraws wait for it again.
+for (const type of ["pointerdown", "keydown", "click"])
+  document.addEventListener(type, () => (parked = null), true);
 
 document.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement;
