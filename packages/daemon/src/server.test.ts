@@ -29,6 +29,7 @@ const noHook = {
   }),
   onSave: async () => {},
   onDelete: async () => {},
+  onIgnore: async () => {},
   ...noUsage,
 };
 
@@ -329,6 +330,7 @@ describe("POST /api/hook", () => {
         onAssign: noHook.onAssign,
         onSave: noHook.onSave,
         onDelete: noHook.onDelete,
+        onIgnore: noHook.onIgnore,
       }),
     );
     const post = (body: string, headers: Record<string, string> = {}) =>
@@ -512,6 +514,7 @@ describe("GET /api/usage", () => {
         paths: [{ path: "/work/a" }],
       },
     ],
+    ignoredPaths: [],
   });
 
   async function usageSetup() {
@@ -761,6 +764,7 @@ describe("GET /api/sessions", () => {
       { id: "p2", clientId: "c1", name: "P2", paths: [{ path: "/work/b" }] },
       { id: "p3", clientId: "c2", name: "P3", paths: [{ path: "/work/c" }] },
     ],
+    ignoredPaths: ["/ign"],
   };
 
   type Extra = {
@@ -873,6 +877,34 @@ describe("GET /api/sessions", () => {
       );
       expect(res.status).toBe(405);
     }
+  });
+
+  it("does not list a session with only ignored events", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(NOW - 2000, { path: "/ign/sub" });
+    hook("session.prompt", NOW - 1000, { path: "/ign" });
+    hook("session.started", NOW - 1000, { id: "s2", path: "/ign" });
+    expect(await sessions()).toEqual([]);
+  });
+
+  it("counts only the events that are not ignored in a mixed session", async () => {
+    const { msg, hook, sessions } = await sessionsSetup();
+    msg(NOW - 4000, { input: 10, path: "/ign", branch: "feat/XY-9" });
+    msg(NOW - 3000);
+    msg(NOW - 2000, { input: 10, path: "/ign", branch: "feat/XY-9" });
+    hook("session.stopped", NOW - 1000, { path: "/ign" });
+    expect(await sessions()).toMatchObject([
+      {
+        // The state comes from the latest hook event, ignored or not.
+        state: "ended",
+        path: "/work/a",
+        ticket: "AB-1",
+        firstTime: NOW - 3000,
+        lastTime: NOW - 3000,
+        input: 1,
+        activeMs: 1000,
+      },
+    ]);
   });
 
   it("lists each session with any event in [from, to), newest lastTime first", async () => {
@@ -1099,9 +1131,11 @@ describe("GET /api/config", () => {
         paths: [{ path: "/work/a", connectionId: "n1", repo: "pr/repo" }],
       },
     ],
+    ignoredPaths: [],
   };
   const expected = {
     mascot: false,
+    ignoredPaths: [],
     clients: [
       {
         ...full.clients[0],
@@ -1144,6 +1178,19 @@ describe("GET /api/config", () => {
     expect(await get()).toStrictEqual({ status: 200, body: expected });
   });
 
+  it("returns ignoredPaths", async () => {
+    const { get } = await configSetup({ ...full, ignoredPaths: ["/home/x"] });
+    expect((await get()).body.ignoredPaths).toEqual(["/home/x"]);
+  });
+
+  it("does not return an ignoredPaths entry that is not absolute", async () => {
+    const { get } = await configSetup({
+      ...full,
+      ignoredPaths: ["~/x", "rel", "", "/home/x"],
+    });
+    expect((await get()).body.ignoredPaths).toEqual(["/home/x"]);
+  });
+
   it("reads the token state of each connection from daemon memory", async () => {
     const tokenStates = new Map<string, TokenState>();
     const { get } = await configSetup(full, tokenStates);
@@ -1163,7 +1210,7 @@ describe("GET /api/config", () => {
     });
     expect(await get()).toStrictEqual({
       status: 200,
-      body: { mascot: true, clients: [], projects: [] },
+      body: { mascot: true, clients: [], projects: [], ignoredPaths: [] },
     });
   });
 

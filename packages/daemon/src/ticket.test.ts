@@ -14,6 +14,7 @@ function cfg(clientRegex?: string, projectRegex?: string): Config {
     projects: [
       { id: "p", clientId: "c", name: "P", ticketRegex: projectRegex },
     ],
+    ignoredPaths: [],
   };
 }
 

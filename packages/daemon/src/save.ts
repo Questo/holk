@@ -1,6 +1,11 @@
 import { homedir } from "node:os";
 import { isAbsolute, normalize } from "node:path";
-import { DuplicateRuleError, key, resolveRoot } from "./assign.js";
+import {
+  checkNotIgnored,
+  DuplicateRuleError,
+  key,
+  resolveRoot,
+} from "./assign.js";
 import {
   type Client,
   type Config,
@@ -10,6 +15,7 @@ import {
   type Project,
   updateConfig,
 } from "./config.js";
+import { pathKey } from "./projects.js";
 import type { Store } from "./store.js";
 import { type Keyring, type NewToken, putTokens } from "./tokens.js";
 
@@ -124,6 +130,49 @@ export function parseSave(body: string): SaveBody {
   return save;
 }
 
+export type IgnoreBody = { path: string; ignored: boolean };
+
+export function parseIgnore(body: string): IgnoreBody {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    throw new BadFieldError("Body is not valid JSON");
+  }
+  const { path, ignored } = isObj(v) ? v : {};
+  const full = typeof path === "string" ? expand(path) : "";
+  if (!isAbsolute(full)) {
+    throw new BadFieldError("path must be a non-empty absolute path");
+  }
+  if (typeof ignored !== "boolean") {
+    throw new BadFieldError("ignored must be true or false");
+  }
+  return { path: full, ignored };
+}
+
+/** Adds or removes an ignored path. The path itself is stored, not its root. */
+export function ignorePath(
+  configFile: string,
+  { path, ignored }: IgnoreBody,
+): Promise<Config> {
+  return updateConfig(configFile, (config) => {
+    const target = pathKey(path);
+    const others = config.ignoredPaths.filter(
+      (p) => !isAbsolute(p) || pathKey(p) !== target,
+    );
+    if (!ignored) {
+      config.ignoredPaths = others;
+    } else if (others.length === config.ignoredPaths.length) {
+      const rules = config.projects.flatMap((p) => p.paths ?? []);
+      if (rules.some((r) => isAbsolute(r.path) && pathKey(r.path) === target)) {
+        throw new DuplicateRuleError(`Path is already a rule: ${target}`);
+      }
+      config.ignoredPaths.push(target);
+    }
+    return config;
+  });
+}
+
 function upsert<T extends { id: string }>(list: T[], entry: T): void {
   const i = list.findIndex((e) => e.id === entry.id);
   if (i < 0) list.push(entry);
@@ -220,6 +269,7 @@ async function save(
         if (typeof raw !== "string" || saved.has(raw)) return r;
         const root = roots.get(raw);
         if (!root) throw new BadFieldError("path must be an absolute path");
+        checkNotIgnored(config, root);
         found.push(root);
         return { ...(r as object), path: root.path };
       });

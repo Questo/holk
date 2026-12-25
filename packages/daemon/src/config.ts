@@ -13,7 +13,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { ignoredKeys, pathKey } from "./projects.js";
 
 export const LOG_LEVELS = ["error", "warn", "info", "debug"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -58,6 +59,8 @@ export interface Config {
   prices: Record<string, Price>;
   clients: Client[];
   projects: Project[];
+  /** Folders left out of the AI use reads. Entries that are not absolute have no effect. */
+  ignoredPaths: string[];
 }
 
 const DEFAULTS: Config = {
@@ -68,6 +71,7 @@ const DEFAULTS: Config = {
   prices: {},
   clients: [],
   projects: [],
+  ignoredPaths: [],
 };
 
 type Obj = Record<string, unknown>;
@@ -223,6 +227,10 @@ function validate(raw: unknown, filePath: string): Config {
       fail(f, `${p}.id`, `is a duplicate id: ${c.id}`);
     clientIds.add(c.id as string);
   });
+  const paths = raw.ignoredPaths === undefined ? [] : raw.ignoredPaths;
+  if (!Array.isArray(paths) || paths.some((s) => typeof s !== "string"))
+    fail(f, "ignoredPaths", "must be a list of strings");
+  const ignored = ignoredKeys(paths);
   const projectIds = new Set<string>();
   list(f, raw.projects, "projects", (r, p) => {
     for (const k of ["id", "clientId", "name"]) str(f, r, k, p, true);
@@ -237,6 +245,9 @@ function validate(raw: unknown, filePath: string): Config {
       fail(f, `${p}.clientId`, "matches no client");
     list(f, r.paths, `${p}.paths`, (n, q) => {
       str(f, n, "path", q, true);
+      const path = n.path as string;
+      if (isAbsolute(path) && ignored.has(pathKey(path)))
+        fail(f, `${q}.path`, "is also in ignoredPaths");
       str(f, n, "connectionId", q);
       str(f, n, "repo", q);
       // A blank, "." or ".." part can rewrite the path of a URL that carries the token.

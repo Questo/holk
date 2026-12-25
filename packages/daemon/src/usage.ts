@@ -40,6 +40,12 @@ export function memoMapper(mapper: Mapper): Mapper {
   };
 }
 
+/** True if an ignored path wins for the path of an event. */
+export function isIgnored(mapper: Mapper, path: string | null): boolean {
+  const hit = path === null ? null : mapper(path);
+  return hit !== null && "ignored" in hit;
+}
+
 export function groupKey(
   config: Config,
   mapper: Mapper,
@@ -83,14 +89,15 @@ const cmp = (a: string | null | undefined, b: string | null | undefined) =>
 
 /**
  * The messages in `[from, to)`, and per key those messages with the active intervals
- * clipped to the range. A key can have intervals and no message.
+ * clipped to the range. A key can have intervals and no message. A null key leaves out
+ * the message and the intervals that start with it.
  */
 export function rollup(
   store: Store,
   config: Config,
   from: number,
   to: number,
-  keyOf: (e: MessageEvent) => string,
+  keyOf: (e: MessageEvent) => string | null,
 ) {
   const gapMs = config.activeGapMinutes * 60_000;
   // Read past `to` so an interval that crosses it is found, and back from `from` for the same reason.
@@ -101,16 +108,21 @@ export function rollup(
 
   const groups = new Map<
     string,
-    { msgs: MessageEvent[]; ivs: Interval<string>[] }
+    { msgs: MessageEvent[]; ivs: Interval<string | null>[] }
   >();
   const group = (k: string) => {
     const g = groups.get(k) ?? { msgs: [], ivs: [] };
     groups.set(k, g);
     return g;
   };
-  const messages = wide.filter((e) => e.time < to);
-  for (const e of messages) group(keyOf(e)).msgs.push(e);
-  for (const i of intervals) group(i.key).ivs.push(i);
+  const messages: MessageEvent[] = [];
+  for (const e of wide) {
+    const k = e.time < to ? keyOf(e) : null;
+    if (k === null) continue;
+    messages.push(e);
+    group(k).msgs.push(e);
+  }
+  for (const i of intervals) if (i.key !== null) group(i.key).ivs.push(i);
   return { messages, groups };
 }
 
@@ -128,6 +140,7 @@ export function usageRows(o: {
   // One key per message: a regex can time out between the interval and token passes.
   const keys = new Map<MessageEvent, string>();
   const { groups } = rollup(store, config, from, to, (e) => {
+    if (isIgnored(mapper, e.path)) return null;
     const k =
       keys.get(e) ?? JSON.stringify(groupKey(config, mapper, groupBy, e, log));
     keys.set(e, k);

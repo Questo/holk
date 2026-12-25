@@ -20,8 +20,10 @@ import {
   BadFieldError,
   type DeleteBody,
   expand,
+  type IgnoreBody,
   NotEmptyError,
   parseDelete,
+  parseIgnore,
   parseSave,
   type SaveBody,
 } from "./save.js";
@@ -76,6 +78,8 @@ export type ServerOptions = {
   onSave: (body: SaveBody) => Promise<unknown>;
   /** Deletes the entry of POST /api/delete. */
   onDelete: (body: DeleteBody) => Promise<unknown>;
+  /** Adds or removes the ignored path of POST /api/ignore. */
+  onIgnore: (body: IgnoreBody) => Promise<unknown>;
   /** The clock for the default `to` and the 4-hour rule. */
   now?: () => number;
   /** The web app. Without it, `/` shows a placeholder page. */
@@ -213,11 +217,12 @@ function parseFolder(body: string): { path: string } | string {
  * inside an entry, and a stray `token` must not leave the daemon.
  */
 function configView(
-  { mascot, clients, projects }: Config,
+  { mascot, clients, projects, ignoredPaths }: Config,
   tokenStates: ServerOptions["tokenStates"],
 ) {
   return {
     mascot,
+    ignoredPaths: ignoredPaths.filter((p) => isAbsolute(p)),
     clients: clients.map((c) => ({
       id: c.id,
       name: c.name,
@@ -250,7 +255,7 @@ export function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const { port, version, onShutdown, log, onHook, onHookSent, onAssign } = opts;
-  const { store, getConfig, tokenStates, onSave, onDelete } = opts;
+  const { store, getConfig, tokenStates, onSave, onDelete, onIgnore } = opts;
   const { now = Date.now, webFiles, failedRepos } = opts;
   // Filled after listen, so port 0 uses the bound port.
   let hosts: string[] = [];
@@ -465,6 +470,13 @@ export function startServer(
       }
       const remove = (body: string) => onDelete(parseDelete(body));
       return void handleWrite(req, res, "delete", remove);
+    }
+    if (path === "/api/ignore") {
+      if (req.method !== "POST") {
+        return json(res, 405, { error: "Method not allowed" });
+      }
+      const ignore = (body: string) => onIgnore(parseIgnore(body));
+      return void handleWrite(req, res, "ignore", ignore);
     }
     if (path === "/api/usage") {
       if (req.method !== "GET") {

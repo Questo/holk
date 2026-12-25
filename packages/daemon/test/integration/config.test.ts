@@ -27,6 +27,7 @@ describe("loadConfig (integration)", () => {
       prices: {},
       clients: [],
       projects: [],
+      ignoredPaths: [],
     });
   });
 
@@ -41,6 +42,7 @@ describe("loadConfig (integration)", () => {
       projects: [
         { id: "p", clientId: "c", name: "P", paths: [{ path: "/x" }] },
       ],
+      ignoredPaths: ["/y"],
     };
     expect(loadConfig(write(full))).toEqual(full);
   });

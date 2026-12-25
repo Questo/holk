@@ -66,7 +66,39 @@ describe("loadConfig", () => {
       clients: [],
       projects: [],
       prices: {},
+      ignoredPaths: [],
     });
+  });
+
+  it("loads a config without ignoredPaths with an empty list", () => {
+    expect(loadConfig(write({ port: 3000 })).ignoredPaths).toEqual([]);
+  });
+
+  const inProject = (path: string, ignored: string) => ({
+    clients: [client],
+    projects: [{ ...project, paths: [{ path }] }],
+    ignoredPaths: [ignored],
+  });
+  it.each<[string, unknown]>([
+    ["a text", { ignoredPaths: "/a" }],
+    ["null", { ignoredPaths: null }],
+    ["a list with a number", { ignoredPaths: ["/a", 1] }],
+    ["a project path", inProject("/a", "/a")],
+    ["a project path with other slashes", inProject("/a/", "/a//")],
+    ["the root in a project", inProject("/", "//")],
+  ])("refuses ignoredPaths that is %s", (_n, content) => {
+    expect(() => loadConfig(write(content))).toThrow(ConfigInvalidError);
+  });
+
+  it("lets an ignored path and a project path be inside each other", () => {
+    for (const content of [
+      inProject("/a", "/a/b"),
+      inProject("/a/b", "/a"),
+      // The daemon ignores both entries, so they are not the same folder.
+      inProject("~/a", "~/a"),
+    ]) {
+      expect(() => loadConfig(write(content))).not.toThrow();
+    }
   });
 
   it("lets a valid file override defaults", () => {
@@ -85,6 +117,7 @@ describe("loadConfig", () => {
           paths: [{ path: "/a", connectionId: "k", repo: "My Project/r" }],
         },
       ],
+      ignoredPaths: ["/ignored"],
     };
     expect(loadConfig(write(input))).toEqual(input);
   });

@@ -175,6 +175,7 @@ describe("assignPath", () => {
       logLevel: "info",
       mascot: true,
       prices: {},
+      ignoredPaths: [],
       projects: [
         base.projects[0],
         { ...base.projects[1], paths: [{ path: "/taken/" }, { path: "/new" }] },
