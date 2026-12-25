@@ -47,7 +47,7 @@ written here.
 
 ```
 +--------------------+---------------------------------------------------------+
-|         |          | h(o)lk   Dashboard  Clients & projects                  |
+|         |          | h(o)lk   Dashboard  Trends  Clients & projects          |
 |       __|__        |                                                         |
 |    __/     \__     | Clients & projects                        [Add project] |
 |   /  .-----.  \    |                                                         |
@@ -131,7 +131,7 @@ A new project form keeps color, ticket pattern and timing under a closed disclos
 
 ```
 +--------------------------------------+
-| h(o)lk   Dashboard  Clients & proj.  |
+| h(o)lk Dashboard Trends Clients&proj.|
 |  /^^^\   I have no working token     |
 |  |OWL| < for Kornhuset.              |
 |  '---'   [Paste token] [Next 1 of 3] |
