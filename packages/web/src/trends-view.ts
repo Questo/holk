@@ -34,10 +34,10 @@ const RANGES: [Range, string][] = [
 ];
 
 const head = (range: Range) =>
-  html`<div class="title"><h1>Trends</h1>${RANGES.map(
+  html`<div class="title"><h1>Trends</h1><div class="range" role="group" aria-label="Range">${RANGES.map(
     ([id, label]) =>
-      html`<button type="button" class="button ${id === range ? "strong" : "plain"}" data-act="range:${id}" aria-pressed="${String(id === range)}">${label}</button>`,
-  )}</div>`;
+      html`<button type="button" data-act="range:${id}" aria-pressed="${String(id === range)}">${label}</button>`,
+  )}</div></div>`;
 
 /** What stands in place of the panels, or null when they can be drawn. */
 function status({ trends, progress, error, range }: PageState): Html | null {

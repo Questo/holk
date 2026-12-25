@@ -3,3 +3,16 @@ body {
   display: block;
   max-width: 984px; /* 920 px of content and the side padding */
 }
+/* The range toggle looks like the one on the dashboard. */
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.range button {
+  padding: 4px 0;
+}
+.range [aria-pressed="true"] {
+  font-weight: 600;
+  box-shadow: 0 3px var(--ink);
+}
