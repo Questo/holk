@@ -60,7 +60,7 @@ const load = (range: Range, now: number) =>
     () => true,
   );
 
-beforeEach(() => vi.stubEnv("TZ", "Europe/Oslo"));
+beforeEach(() => vi.stubEnv("TZ", "Europe/Stockholm"));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
