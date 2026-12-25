@@ -2,14 +2,15 @@
 
 ## Status
 
-accepted
+draft
 
 ## Goal
 
 "Does every folder I work in belong to the right client, and can Holk read its pull
 requests?"
 
-The page is one list: folders without a project, then each client with its projects.
+The page is one list: folders without a project, then each client with its projects, then
+ignored folders.
 The large nesting box and Pellet stay at the left, as on the
 [dashboard](dashboard.md). Adding and editing happen in a form that takes the place of
 the list.
@@ -34,6 +35,8 @@ written here.
 | Folder, organization and repository from the git remote                         | `POST /api/folder`                                                                                  |
 | Folders without a project, with last session and branch                         | [Web API](../SPEC.md#web-api), `/api/sessions` for the last 30 days, rows with `projectId` null     |
 | Assign a folder                                                                 | Web API, `POST /api/assign`                                                                         |
+| Ignored folders                                                                 | [SPEC 10](../SPEC.md#10-configuration), `GET /api/config`, `ignoredPaths`                           |
+| Ignore a folder, stop ignoring it                                               | [Web API](../SPEC.md#web-api), `POST /api/ignore`                                                   |
 | Connection and repository filled in on assign, or why not                       | `POST /api/assign`, `connectionId`, `repo` and `remote`                                             |
 | Delete a project, a client and its tokens                                       | `POST /api/delete`                                                                                  |
 | Branches for the ticket preview                                                 | `/api/sessions`, `branch`                                                                           |
@@ -49,9 +52,9 @@ written here.
 |    __/     \__     | Clients & projects                        [Add project] |
 |   /  .-----.  \    |                                                         |
 |   | (  OWL  ) |    | Folders without a project  2                            |
-|   |  '-----'  |    | [ ] csv-cleanup            [Set up project] [Assign v]  |
+|   |  '-----'  |    | [ ] csv-cleanup   [Set up project] [Assign v] [Ignore]  |
 |   |   =====   |    |     ~/sandbox/csv-cleanup        Last session 19 min ago|
-|   '-----------'    | [ ] csv-tools              [Set up project] [Assign v]  |
+|   '-----------'    | [ ] csv-tools     [Set up project] [Assign v] [Ignore]  |
 |         ^          |     ~/oss/csv-tools            Last session 2 weeks ago |
 |  .--------------.  |                                                         |
 |  | I have no    |  | [!] Kornhuset            [Paste a new token] [Edit]     |
@@ -64,6 +67,9 @@ written here.
 |                    |  |  havneby, port-shared               Tickets HAV-\d+  |
 |                    |  [ ] Berth planner                              [Edit]  |
 |                    |      ~/work/berth-planner   havneby / berth-planner     |
+|                    |                                                         |
+|                    | Ignored folders  1                                      |
+|                    | ~/oss/dotfiles                         [Stop ignoring]  |
 |                    |                                                         |
 |                    | [x] Show Pellet                                         |
 +--------------------+---------------------------------------------------------+
@@ -136,6 +142,7 @@ A new project form keeps color, ticket pattern and timing under a closed disclos
 |     ~/sandbox/csv-cleanup            |
 |     Last session 19 min ago          |
 |     [Set up project] [Assign v]      |
+|     [Ignore]                         |
 | [!] Kornhuset                        |
 |     Token refused. ...               |
 |     [Paste a new token] [Edit]       |
@@ -148,6 +155,7 @@ Paths wrap. Side facts and row actions move under the name. Form fields are one 
 
 - One list instead of separate pages for clients and projects: there are few of each, and the hierarchy is visible.
 - Folders without a project first: they are the only rows that wait for a decision.
+- Ignored folders last, as plain paths with no box: they need nothing and belong to no client.
 - Projects hang under their client: the color and the pole show ownership without a column.
 - Actions on the rows as well as in the bubble: editing is the job of this page, and on a narrow window the bubble is out of view.
 - One "Add project" button and no "Add client": [SPEC 10](../SPEC.md#10-configuration) starts both flows from a path, and a client without a project does nothing.
@@ -158,28 +166,33 @@ Paths wrap. Side facts and row actions move under the name. Form fields are one 
 ### Owl
 
 The queue is: organizations with a refused or missing token, then folders without a
-project. "Next" and row clicks work as on the dashboard.
+project. "Next" and row clicks work as on the dashboard. Ignored folders are not in the
+queue, and clicking one does not change the bubble.
 
 A lit hole means "needs you": only token problems light it. A folder without a project
 has a dark hole and bare wood. The user may never want to assign it, and it must not
 feel like an error (brief, question 5). With the mascot off, the large hole shows the
 number of token problems, or nothing.
 
-| Bubble about               | Text                                                                                              | Actions                         | Pose        |
-| -------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------- | ----------- |
-| Token refused              | "Azure DevOps refused the token for {client}, so I get no pull request news from {organization}." | "Paste a new token"             | head tilt   |
-| Token missing              | "I have no token for {organization}, so I get no pull request news from there."                   | "Paste a new token"             | head tilt   |
-| Folder, known organization | "{directory} has AI sessions but no project. Its git remote points to {client}."                  | "Set up project", assign list   | head tilt   |
-| Folder, other              | "{directory} has AI sessions but no project."                                                     | "Set up project", assign list   | head tilt   |
-| Client                     | "{client} has {n} projects. This is their color everywhere in Holk."                              | "Edit client"                   | idle        |
-| Project with news          | "{project} has {n} folders. I check its pull requests every {m} minutes."                         | "Edit project"                  | idle        |
-| Project without            | "{project} has {n} folders. I count your AI use there."                                           | "Edit project"                  | idle        |
-| Project without folders    | "{project} has no folders, so there is nothing to count. Add one, or delete the project."         | "Edit project"                  | idle        |
-| Nothing to do              | "Everything is set up: {p} projects for {c} clients."                                             | none                            | eyes closed |
-| Just saved or assigned     | See Copy                                                                                          | none                            | happy hop   |
-| Assigned, no pull requests | See Copy                                                                                          | "Edit project" or "Edit client" | happy hop   |
-| Just deleted               | "Done. {name} is deleted."                                                                        | none                            | idle        |
-| In a form                  | See Copy                                                                                          | none                            | head tilt   |
+| Bubble about               | Text                                                                                              | Actions                                 | Pose        |
+| -------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------- |
+| Token refused              | "Azure DevOps refused the token for {client}, so I get no pull request news from {organization}." | "Paste a new token"                     | head tilt   |
+| Token missing              | "I have no token for {organization}, so I get no pull request news from there."                   | "Paste a new token"                     | head tilt   |
+| Folder, known organization | "{directory} has AI sessions but no project. Its git remote points to {client}."                  | "Set up project", assign list, "Ignore" | head tilt   |
+| Folder, other              | "{directory} has AI sessions but no project."                                                     | "Set up project", assign list, "Ignore" | head tilt   |
+| Client                     | "{client} has {n} projects. This is their color everywhere in Holk."                              | "Edit client"                           | idle        |
+| Project with news          | "{project} has {n} folders. I check its pull requests every {m} minutes."                         | "Edit project"                          | idle        |
+| Project without            | "{project} has {n} folders. I count your AI use there."                                           | "Edit project"                          | idle        |
+| Project without folders    | "{project} has no folders, so there is nothing to count. Add one, or delete the project."         | "Edit project"                          | idle        |
+| Nothing to do              | "Everything is set up: {p} projects for {c} clients."                                             | none                                    | eyes closed |
+| Just saved or assigned     | See Copy                                                                                          | none                                    | happy hop   |
+| Assigned, no pull requests | See Copy                                                                                          | "Edit project" or "Edit client"         | happy hop   |
+| Just ignored               | See Copy                                                                                          | none                                    | idle        |
+| Stopped ignoring           | See Copy                                                                                          | none                                    | idle        |
+| Just deleted               | "Done. {name} is deleted."                                                                        | none                                    | idle        |
+| In a form                  | See Copy                                                                                          | none                                    | head tilt   |
+
+"Ignore" in the bubble is a plain secondary button, never filled with lamp.
 
 In a form the box takes the color picked in the form. The "Read folder" step is bare
 wood.
@@ -189,9 +202,11 @@ wood.
 | State                        | What shows                                                                                                                                                                                                     |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Loading                      | Page title, 3 blank rows. The hole is dark and the bubble is hidden. Buttons are disabled.                                                                                                                     |
-| New install, no sessions     | No list. Pellet greets, with "Add your first project".                                                                                                                                                         |
+| New install, no sessions     | No list. Pellet greets, with "Add your first project". "Ignored folders" still shows, if any.                                                                                                                  |
 | New install, with sessions   | The folders list. Pellet greets and talks about the first folder. There is no assign list, because there is no project.                                                                                        |
-| All quiet                    | Clients and projects only. The folders section is hidden. Pellet's eyes are closed.                                                                                                                            |
+| All quiet                    | Clients, projects and any ignored folders. "Folders without a project" is hidden. Pellet's eyes are closed.                                                                                                    |
+| No ignored folders           | The "Ignored folders" section is hidden.                                                                                                                                                                       |
+| Ignore or stop fails         | The row stays. The message shows in its section.                                                                                                                                                               |
 | Client without projects      | "No projects yet" in the client row.                                                                                                                                                                           |
 | Client without organization  | "No Azure DevOps organization". Not a token problem.                                                                                                                                                           |
 | Project without folders      | A normal row under its client, with "No folders. Nothing is counted here." Dark hole, "Edit" button. It is not in Pellet's queue: he talks about it only when the row is clicked. It stays in the assign list. |
@@ -248,6 +263,14 @@ wood.
   | The client does not have the organization (new, or another client's) | Add it to the client, then choose it under "Pull requests from" | "Edit client"  |
 
   A missing or refused token does not stop the fill-in. It shows as a token problem.
+- **Ignore:** on each folder without a project. It calls `POST /api/ignore` at once, with
+  no confirm, because it can be undone. The folder moves to "Ignored folders". From a row,
+  focus goes to the next folder row's first button, or to "Add project". From the bubble,
+  it goes to "Next", or to "Add project" if there is none.
+- **Stop ignoring:** calls `POST /api/ignore` with the stored path. The row leaves the
+  list, and the folder's sessions count again. It shows under "Folders without a project"
+  if it has no project and a session in the last 30 days. Focus goes to the next ignored
+  row's button, or to "Add project".
 - **Remove** (in the project form): on every folder, also the last one, so a saved
   project can become empty. It takes effect on "Save". A folder with a session in the
   last 30 days is then listed under "Folders without a project" again. Its past
@@ -280,45 +303,48 @@ wood.
 
 ## Copy
 
-| Where                                | Text                                                                                                                                                                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page title                           | "Clients & projects"                                                                                                                                                                                                |
-| Section title                        | "Folders without a project"                                                                                                                                                                                         |
-| Buttons                              | "Add project", "Add your first project", "Set up project", "Edit", "Paste a new token", "Read folder", "Save", "Cancel", "Next", "Add another folder", "Add another organization", "Remove"                         |
-| Assign list, first choice            | "Assign to project"                                                                                                                                                                                                 |
-| Form titles                          | "Add project", "Edit {name}"                                                                                                                                                                                        |
-| Labels                               | "Folder", "Project name", "Client", "Client name", "Pull requests from", "Repository", "Color", "Ticket pattern", "Azure DevOps organization", "Access token", "Check pull requests every (minutes)", "Show Pellet" |
-| Choices                              | "Choose a client", "New client", "AI use only", "Same as client", "Current color"                                                                                                                                   |
-| Token status                         | "Saved in your keyring." / "Needed to read pull requests." / "Azure DevOps refused the saved token." / "Saved, not checked yet."                                                                                    |
-| Keyring note                         | "Tokens go to your system keyring, never to a file."                                                                                                                                                                |
-| Client changed                       | "Pull request source was reset. Choose it again for each folder."                                                                                                                                                   |
-| Row, token                           | "Token refused. No pull request news from {organization}." / "Token missing. ..."                                                                                                                                   |
-| Ticket preview, none                 | "No ticket" / "No branches to test it on yet."                                                                                                                                                                      |
-| Greeting, no sessions                | "Hi, I'm Pellet. Pick a folder, and I'll read the project from its git remote."                                                                                                                                     |
-| Greeting, with sessions              | "Hi, I'm Pellet. " before the folder text                                                                                                                                                                           |
-| Form, read step                      | "Which folder is it? I'll read the rest from its git remote."                                                                                                                                                       |
-| Form, known organization             | "This is {directory} from the {organization} organization. That's {client}, so I filled in the rest."                                                                                                               |
-| Form, unknown organization           | "I haven't seen the {organization} organization before, so I set up a new client. It needs a token before I can read pull requests."                                                                                |
-| Form, other host                     | "This one is on {host}. I can only read pull requests from Azure DevOps, but I can count your AI use. Which client is it for?"                                                                                      |
-| Form, no remote                      | "This folder has no git remote, so there are no pull requests to read. I can still count your AI use. Which client is it for?"                                                                                      |
-| Form, edit                           | "You're changing {name}. Changes here count for old sessions too."                                                                                                                                                  |
-| Form, token                          | "Paste a new token for {client}. It goes straight to your system keyring."                                                                                                                                          |
-| Saved                                | "Saved. {name} is up to date."                                                                                                                                                                                      |
-| Added                                | "Done. {project} belongs to {client}. " then "I'll check its pull requests every {m} minutes." or "I'll count your AI use there."                                                                                   |
-| Assigned, with pull requests         | "Done. {directory} now belongs to {project}. I'll check its pull requests every {m} minutes."                                                                                                                       |
-| Assigned, no remote                  | "Done. {directory} now belongs to {project}. I found no git remote, so I only count your AI use there."                                                                                                             |
-| Assigned, other host                 | "Done. {directory} now belongs to {project}. It is on {host}, and I can only read pull requests from Azure DevOps. I'll count your AI use."                                                                         |
-| Assigned, organization not on client | "Done. {directory} now belongs to {project}. {client} has no {organization} organization, so I only count your AI use. Add it to the client, then choose it on the project."                                        |
-| Folder removed, in the form          | "Past sessions in removed folders will no longer count for {project}."                                                                                                                                              |
-| Delete buttons                       | "Delete project", "Delete client"                                                                                                                                                                                   |
-| Not empty                            | "To delete this project, remove its folders and save." / "To delete this client, delete its projects first."                                                                                                        |
-| Confirm project                      | "Delete {project}? This cannot be undone."                                                                                                                                                                          |
-| Confirm client                       | "Delete {client}? Its Azure DevOps connections ({organizations}) and their saved tokens are removed from your keyring. The tokens still work in Azure DevOps until you revoke them there. This cannot be undone."   |
-| Confirm client, no connection        | "Delete {client}? This cannot be undone."                                                                                                                                                                           |
-| Delete failed                        | "Could not delete: {error}"                                                                                                                                                                                         |
-| Save failed                          | "Could not save: {error}"                                                                                                                                                                                           |
-| Assign failed                        | "Could not assign: {error}"                                                                                                                                                                                         |
-| Daemon unreachable                   | "Cannot reach Holk. Check that `holk start` runs."                                                                                                                                                                  |
+| Where                                | Text                                                                                                                                                                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page title                           | "Clients & projects"                                                                                                                                                                                                   |
+| Section titles                       | "Folders without a project", "Ignored folders"                                                                                                                                                                         |
+| Buttons                              | "Add project", "Add your first project", "Set up project", "Edit", "Paste a new token", "Read folder", "Save", "Cancel", "Next", "Add another folder", "Add another organization", "Remove", "Ignore", "Stop ignoring" |
+| Assign list, first choice            | "Assign to project"                                                                                                                                                                                                    |
+| Form titles                          | "Add project", "Edit {name}"                                                                                                                                                                                           |
+| Labels                               | "Folder", "Project name", "Client", "Client name", "Pull requests from", "Repository", "Color", "Ticket pattern", "Azure DevOps organization", "Access token", "Check pull requests every (minutes)", "Show Pellet"    |
+| Choices                              | "Choose a client", "New client", "AI use only", "Same as client", "Current color"                                                                                                                                      |
+| Token status                         | "Saved in your keyring." / "Needed to read pull requests." / "Azure DevOps refused the saved token." / "Saved, not checked yet."                                                                                       |
+| Keyring note                         | "Tokens go to your system keyring, never to a file."                                                                                                                                                                   |
+| Client changed                       | "Pull request source was reset. Choose it again for each folder."                                                                                                                                                      |
+| Row, token                           | "Token refused. No pull request news from {organization}." / "Token missing. ..."                                                                                                                                      |
+| Ticket preview, none                 | "No ticket" / "No branches to test it on yet."                                                                                                                                                                         |
+| Greeting, no sessions                | "Hi, I'm Pellet. Pick a folder, and I'll read the project from its git remote."                                                                                                                                        |
+| Greeting, with sessions              | "Hi, I'm Pellet. " before the folder text                                                                                                                                                                              |
+| Form, read step                      | "Which folder is it? I'll read the rest from its git remote."                                                                                                                                                          |
+| Form, known organization             | "This is {directory} from the {organization} organization. That's {client}, so I filled in the rest."                                                                                                                  |
+| Form, unknown organization           | "I haven't seen the {organization} organization before, so I set up a new client. It needs a token before I can read pull requests."                                                                                   |
+| Form, other host                     | "This one is on {host}. I can only read pull requests from Azure DevOps, but I can count your AI use. Which client is it for?"                                                                                         |
+| Form, no remote                      | "This folder has no git remote, so there are no pull requests to read. I can still count your AI use. Which client is it for?"                                                                                         |
+| Form, edit                           | "You're changing {name}. Changes here count for old sessions too."                                                                                                                                                     |
+| Form, token                          | "Paste a new token for {client}. It goes straight to your system keyring."                                                                                                                                             |
+| Saved                                | "Saved. {name} is up to date."                                                                                                                                                                                         |
+| Added                                | "Done. {project} belongs to {client}. " then "I'll check its pull requests every {m} minutes." or "I'll count your AI use there."                                                                                      |
+| Assigned, with pull requests         | "Done. {directory} now belongs to {project}. I'll check its pull requests every {m} minutes."                                                                                                                          |
+| Assigned, no remote                  | "Done. {directory} now belongs to {project}. I found no git remote, so I only count your AI use there."                                                                                                                |
+| Assigned, other host                 | "Done. {directory} now belongs to {project}. It is on {host}, and I can only read pull requests from Azure DevOps. I'll count your AI use."                                                                            |
+| Assigned, organization not on client | "Done. {directory} now belongs to {project}. {client} has no {organization} organization, so I only count your AI use. Add it to the client, then choose it on the project."                                           |
+| Folder removed, in the form          | "Past sessions in removed folders will no longer count for {project}."                                                                                                                                                 |
+| Ignored                              | "Done. I no longer show or count {directory}. You can undo this under Ignored folders."                                                                                                                                |
+| Stopped ignoring                     | "Done. I count {path} again."                                                                                                                                                                                          |
+| Ignore failed                        | "Could not ignore: {error}" / "Could not stop ignoring: {error}"                                                                                                                                                       |
+| Delete buttons                       | "Delete project", "Delete client"                                                                                                                                                                                      |
+| Not empty                            | "To delete this project, remove its folders and save." / "To delete this client, delete its projects first."                                                                                                           |
+| Confirm project                      | "Delete {project}? This cannot be undone."                                                                                                                                                                             |
+| Confirm client                       | "Delete {client}? Its Azure DevOps connections ({organizations}) and their saved tokens are removed from your keyring. The tokens still work in Azure DevOps until you revoke them there. This cannot be undone."      |
+| Confirm client, no connection        | "Delete {client}? This cannot be undone."                                                                                                                                                                              |
+| Delete failed                        | "Could not delete: {error}"                                                                                                                                                                                            |
+| Save failed                          | "Could not save: {error}"                                                                                                                                                                                              |
+| Assign failed                        | "Could not assign: {error}"                                                                                                                                                                                            |
+| Daemon unreachable                   | "Cannot reach Holk. Check that `holk start` runs."                                                                                                                                                                     |
 
 Singular forms apply when a count is 1. The text is the same with the owl on or off,
 except that the greeting drops "Hi, I'm Pellet."
@@ -332,7 +358,7 @@ except that the greeting drops "Hi, I'm Pellet."
 - Each color radio has a name for screen readers and as a tooltip. The selected one has
   a frame and a check mark.
 - Row buttons name their row for screen readers, for example "Edit Meter portal". So do
-  "Remove" and the assign list.
+  "Remove", the assign list, "Ignore" and "Stop ignoring" (with the path).
 - Token status is visible text linked to the field, not a placeholder. Each
   organization is a group with its name.
 - Errors are linked to their field, and the first invalid field gets focus. Save and
@@ -358,6 +384,7 @@ except that the greeting drops "Hi, I'm Pellet."
 | New install without folders says "Everything is set up: 0 projects" | Greeting                              | A bug                                                                                         |
 | No mascot setting                                                   | "Show Pellet" at the foot             | The brief asks for it, and it has no other place                                              |
 | No delete                                                           | Delete for an empty project or client | Decided by the user                                                                           |
+| No ignored folders                                                  | "Ignore" and an ignored list          | Some sessions are not client work                                                             |
 
 Not checked in the prototype: 390 px width, full keyboard use, reduced motion.
 

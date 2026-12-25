@@ -44,6 +44,8 @@ sessions at the same time and jumps between them.
 - **Provider connection**: a provider account for one client (for example one Azure
   DevOps organization). Has its own token in the OS keyring, stored under the connection
   `id`. Connections never share a token.
+- **Ignored folder**: a directory on disk whose AI sessions Holk does not show or count,
+  for example private work. It belongs to no client or project.
 - **Session**: one AI session, keyed by the Claude Code session ID.
 - **Ticket**: an id parsed from a branch name by regex.
 
@@ -131,9 +133,14 @@ Rules:
     succeeds. It returns `{"path","projectId","connectionId","repo","remote"}`.
     `connectionId` and `repo` are `null` if not set. `remote` is as in
     `POST /api/folder` and shows why. It gives 400 for a bad field or an unknown
-    project, 405, 409 if the path is already a rule or the config file is invalid, and
-    413 for a body over 64 KB.
-  - `GET /api/config` (step 4) returns `{"mascot","clients","projects"}` in the form of SPEC 10.
+    project, 405, 409 if the path is already a rule or ignored, or the config file is
+    invalid, and 413 for a body over 64 KB.
+  - `POST /api/ignore` with `{"path","ignored"}` adds (`true`) or removes (`false`) an
+    ignored folder. To add, the daemon stores `path` itself, not its repository root,
+    with a leading `~` replaced as in SPEC 10. To remove, `path` is the stored value. The response is 204,
+    also if nothing changes. It gives 400 for a bad field, 405, 409 if the path is
+    already a project rule or the config file is invalid, and 413 for a body over 64 KB.
+  - `GET /api/config` (step 4) returns `{"mascot","clients","projects","ignoredPaths"}` in the form of SPEC 10.
     Each connection also has `tokenState`: `missing`, `unchecked`, `ok` or `refused`.
     The daemon keeps the states in memory. A read does not open the keyring. The state
     is `unchecked` after a start, after a new token, or if the keyring cannot be read. A
@@ -146,7 +153,7 @@ Rules:
     saves it in the keyring, then writes the file. It checks the token with the provider
     after it responds. The response is 204. It gives 400 for a bad field, a
     `connectionId` that the project's client does not have, or a saved connection that
-    is left out; 409 if a path is in the config twice or the config file is invalid; 503
+    is left out; 409 if a path is in the config twice or is ignored, or the config file is invalid; 503
     if the keyring is not available (also if it is locked, or the platform is not Linux).
     After a 503, nothing is saved.
   - `POST /api/delete` (step 4) with `{"projectId"}` or `{"clientId"}` deletes an empty project
@@ -279,6 +286,10 @@ gets its old events back.
   main repository, also after its folder is deleted. Reads do not run git. A worktree
   outside the repository that was deleted before the daemon saw it is "Unassigned" until
   the user assigns it.
+- **Ignored folders**: an ignored path matches like a project path. The longest match
+  among project paths and ignored paths wins, so a project inside an ignored folder
+  still counts. `/api/usage` and `/api/sessions` leave out events that an ignored path
+  wins. The events are still stored, so removing the path brings them back.
 - **Ticket mapping**: a regex on the branch name, per message, so a branch switch
   inside a session is counted right. The client holds the default regex. A project
   can override it.
@@ -371,6 +382,9 @@ project, with back-off on errors and rate limits. There is one poll per connecti
   `id`, `provider`, `organization`) and `projects` (`id`, `clientId`, `name`, optional
   `color`, `ticketRegex` and `pollSeconds`, and `paths` with `path` and
   optional `connectionId` and `repo`).
+- `ignoredPaths`: a list of absolute paths, default empty. The daemon ignores any other
+  entry. A path cannot be both here and in a project. A file with such a path, or
+  with an `ignoredPaths` that is not a list of strings, is invalid.
 - `path` in `paths` is absolute. The daemon ignores a rule with any other path, also one
   with `~`. When the dashboard saves a path, the daemon replaces a leading `~` with the
   home directory. Any other path that is not absolute gives 400. A new path is stored as
