@@ -8,7 +8,7 @@ import { scanLogs } from "./log-reader.js";
 import { type Notify, notifyNew } from "./notify.js";
 import { createPoller } from "./poller.js";
 import { createRootSaver } from "./projects.js";
-import { deleteEntry, saveConfig } from "./save.js";
+import { deleteEntry, ignorePath, saveConfig } from "./save.js";
 import { startServer } from "./server.js";
 import { openStore } from "./store.js";
 import { createTokenChecker, type Keyring } from "./tokens.js";
@@ -159,6 +159,15 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
             body.tokens?.map((t) => t.id),
           );
           return () => body.tokens?.forEach(checker.check);
+        });
+        pending.add(p);
+        return p.finally(() => pending.delete(p));
+      },
+      onIgnore: (body) => {
+        const p = ignorePath(o.configPath, body).then((next) => {
+          swapConfig(next);
+          // The write re-reads the file, so a hand edit can change the projects.
+          poller.sync(next);
         });
         pending.add(p);
         return p.finally(() => pending.delete(p));

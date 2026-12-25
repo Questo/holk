@@ -1058,3 +1058,167 @@ describe("POST /api/delete", () => {
     expect(res.status).toBe(405);
   });
 });
+
+describe("POST /api/ignore", () => {
+  const ignore = (port: number, body: unknown) =>
+    fetch(`http://127.0.0.1:${port}/api/ignore`, {
+      method: "POST",
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const ruled = {
+    ...assignConfig,
+    projects: [{ ...assignConfig.projects[0], paths: [{ path: "/w/a/" }] }],
+    ignoredPaths: ["/old/"],
+  };
+  const fileOf = (configPath: string) => readFileSync(configPath, "utf8");
+  const ignoredIn = (configPath: string) =>
+    JSON.parse(fileOf(configPath)).ignoredPaths;
+
+  it("stores the path itself with ~ replaced, not the repository root", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "holk-home-")));
+    execFileSync("git", ["-C", home, "init", "-q"]);
+    mkdirSync(join(home, "sub"));
+    vi.stubEnv("HOME", home);
+    try {
+      const { port, opts } = await assignSetup();
+      const res = await ignore(port, { path: "~/sub/", ignored: true });
+      expect(res.status).toBe(204);
+      expect(ignoredIn(opts.configPath)).toEqual([join(home, "sub")]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("applies to the next read, and removing brings the events back", async () => {
+    const { opts, dbPath, port } = await setup(assignConfig);
+    const { openStore } = await import("./store.js");
+    const seed = openStore(dbPath);
+    seed.append({
+      kind: "session.message",
+      time: Date.now() - 1000,
+      itemId: "s1",
+      path: "/w/a",
+      repo: null,
+      branch: null,
+      dedupKey: "k1",
+      payload: {
+        model: "m",
+        input: 1,
+        output: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+      },
+    });
+    seed.close();
+    running.push(await startDaemon(opts));
+    const read = async (name: string) =>
+      (await fetch(`http://127.0.0.1:${port}/api/${name}`)).json();
+
+    expect((await ignore(port, { path: "/w", ignored: true })).status).toBe(
+      204,
+    );
+    expect(await read("usage")).toEqual({ rows: [] });
+    expect(await read("sessions")).toEqual({ sessions: [] });
+    expect((await read("config")).ignoredPaths).toEqual(["/w"]);
+
+    expect((await ignore(port, { path: "/w", ignored: false })).status).toBe(
+      204,
+    );
+    expect(await read("usage")).toMatchObject({ rows: [{ input: 1 }] });
+    expect((await read("config")).ignoredPaths).toEqual([]);
+  });
+
+  it.each([
+    ["adding an ignored path", "/old", true, ["/old/"]],
+    ["removing an unknown path", "/new", false, ["/old/"]],
+    ["removing by the stored value", "/old/", false, []],
+  ])("returns 204 for %s", async (_n, path, ignored, left) => {
+    const { port, opts } = await assignSetup(ruled);
+    expect((await ignore(port, { path, ignored })).status).toBe(204);
+    expect(ignoredIn(opts.configPath)).toEqual(left);
+  });
+
+  it.each<[string, unknown, number]>([
+    ["a relative path", { path: "w/a", ignored: true }, 400],
+    ["an empty path", { path: "", ignored: true }, 400],
+    ["a ~user path", { path: "~bob", ignored: true }, 400],
+    ["a number path", { path: 1, ignored: true }, 400],
+    ["no ignored", { path: "/x" }, 400],
+    ["a text ignored", { path: "/x", ignored: "true" }, 400],
+    ["bad JSON", "{bad", 400],
+    ["a null body", "null", 400],
+    ["a body over 64 KB", `"${"a".repeat(64 * 1024)}"`, 413],
+    ["a project rule", { path: "/w/a", ignored: true }, 409],
+  ])("refuses %s and keeps the file", async (_n, body, status) => {
+    const { port, opts, lines } = await assignSetup(ruled);
+    const before = fileOf(opts.configPath);
+    const res = await ignore(port, body);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+    expect(fileOf(opts.configPath)).toBe(before);
+    expect(lines.filter((l) => l.startsWith("error "))).toEqual([]);
+  });
+
+  it.each([
+    // The stored path of a sub folder is the repository root.
+    ["the folder itself", "sub"],
+    ["its repository root", ""],
+  ])(
+    "gives 409 to assign and config save if %s is ignored",
+    async (_n, ignored) => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "holk-repo-")));
+      execFileSync("git", ["-C", root, "init", "-q"]);
+      const path = join(root, "sub");
+      mkdirSync(path);
+      const { port, opts } = await assignSetup({
+        ...assignConfig,
+        ignoredPaths: [join(root, ignored)],
+      });
+      const before = fileOf(opts.configPath);
+
+      const assigned = await assign(port, { path, projectId: "p1" });
+      const save = await fetch(`http://127.0.0.1:${port}/api/config`, {
+        method: "POST",
+        body: JSON.stringify({
+          project: { ...assignConfig.projects[0], paths: [{ path }] },
+        }),
+      });
+
+      expect([assigned.status, save.status]).toEqual([409, 409]);
+      expect(fileOf(opts.configPath)).toBe(before);
+    },
+  );
+
+  it("gives 409 and keeps an invalid config file", async () => {
+    const { port, opts } = await assignSetup(ruled);
+    writeFileSync(opts.configPath, "{bad");
+    const res = await ignore(port, { path: "/x", ignored: true });
+    expect(res.status).toBe(409);
+    expect(fileOf(opts.configPath)).toBe("{bad");
+  });
+
+  it("gives 405 for a wrong method", async () => {
+    const { port } = await assignSetup();
+    const res = await fetch(`http://127.0.0.1:${port}/api/ignore`);
+    expect(res.status).toBe(405);
+  });
+
+  it.each([
+    ["Host", { host: "evil.com" }],
+    ["Origin", { origin: "http://evil.com" }],
+  ])("returns 403 for a wrong %s and writes nothing", async (_n, headers) => {
+    const { port, opts } = await assignSetup(ruled);
+    const before = fileOf(opts.configPath);
+    // fetch forbids setting Host, so use node:http.
+    const { request } = await import("node:http");
+    const status = await new Promise((resolve, reject) => {
+      request({ port, path: "/api/ignore", method: "POST", headers }, (res) =>
+        resolve(res.resume().statusCode),
+      )
+        .on("error", reject)
+        .end(JSON.stringify({ path: "/x", ignored: true }));
+    });
+    expect(status).toBe(403);
+    expect(fileOf(opts.configPath)).toBe(before);
+  });
+});

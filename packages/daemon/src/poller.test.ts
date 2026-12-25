@@ -55,6 +55,7 @@ const config = (projects: Project[], organization = "org"): Config => ({
     },
   ],
   projects,
+  ignoredPaths: [],
 });
 const one = config([project("p1", ["a/r"])]);
 

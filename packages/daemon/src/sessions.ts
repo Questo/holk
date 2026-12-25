@@ -5,6 +5,7 @@ import type { SessionFact, Store } from "./store.js";
 import { ticketFor } from "./ticket.js";
 import {
   groupTotals,
+  isIgnored,
   type Mapper,
   memoMapper,
   rollup,
@@ -52,9 +53,14 @@ export function sessionRows(o: {
 }): { sessions: SessionRow[] } {
   const { store, config, from, to, now, log } = o;
   const mapper = memoMapper(o.mapper);
-  const { messages, groups } = rollup(store, config, from, to, (e) => e.itemId);
+  const { messages, groups } = rollup(store, config, from, to, (e) =>
+    isIgnored(mapper, e.path) ? null : e.itemId,
+  );
   // Both lists are in time order. On equal times a hook event counts as the later one.
-  const events: HolkEvent[] = [...messages, ...store.hooks(from, to)];
+  const events: HolkEvent[] = [
+    ...messages,
+    ...store.hooks(from, to).filter((e) => !isIgnored(mapper, e.path)),
+  ];
   const seen = new Map<string, Seen>();
   // The ticket regex belongs to the project the branch was seen in, as in /api/usage.
   const branchPaths = new Map<string, string | null>();

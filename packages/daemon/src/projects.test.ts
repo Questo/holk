@@ -218,6 +218,19 @@ describe("createProjectMapper", () => {
     expect(m("/anything")).toBeNull();
     expect(m("rel/x")).toBeNull();
   });
+  it.each(["/w//a", "/w/./a", "/w/x/../a/"])(
+    "keeps the project path %s inside an ignored folder",
+    (path) => {
+      const m = createProjectMapper(
+        {
+          projects: [{ id: "p", clientId: "c", name: "P", paths: [{ path }] }],
+          ignoredPaths: ["/w"],
+        },
+        none,
+      );
+      expect(m("/w/a")).toEqual({ projectId: "p", clientId: "c" });
+    },
+  );
   // A quadratic trim takes several seconds here; a linear one a few milliseconds.
   it("trims a cwd with a long inner run of slashes in linear time", () => {
     const start = performance.now();

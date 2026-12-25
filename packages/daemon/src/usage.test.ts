@@ -28,6 +28,7 @@ const config = (over: Partial<Config> = {}): Config => ({
     },
     { id: "p2", clientId: "c1", name: "P2", paths: [{ path: "/work/b" }] },
   ],
+  ignoredPaths: [],
   ...over,
 });
 
@@ -62,6 +63,60 @@ function setup(cfg = config()) {
 }
 
 describe("usageRows", () => {
+  it("leaves out tokens, cost and active time under an ignored path", () => {
+    const { add, run } = setup(config({ ignoredPaths: ["/ign/"] }));
+    add("a", 1, "/work/a", null);
+    add("b", MIN, "/ign", null, 10);
+    add("b", 2 * MIN, "/ign/sub", null, 10);
+    add("b", 3 * MIN, "/ign/sub", null, 10);
+    expect(run("project")).toEqual([
+      expect.objectContaining({
+        projectId: "p1",
+        input: 1,
+        cost: 1,
+        activeMs: 0,
+      }),
+    ]);
+  });
+
+  it("lets the longest of the project and ignored paths win", () => {
+    const { add, run } = setup(
+      config({ ignoredPaths: ["/work", "/work/a/private"] }),
+    );
+    add("a", 1, "/work/a/src", null);
+    add("b", 2, "/work/a/private/x", null, 10);
+    add("c", 3, "/work/other", null, 10);
+    expect(run("project")).toEqual([
+      expect.objectContaining({ projectId: "p1", input: 1 }),
+    ]);
+  });
+
+  it("applies an ignored path to the saved root of an event", () => {
+    const { add, run, store } = setup(config({ ignoredPaths: ["/ign"] }));
+    store.setRoot("/tmp/wt", "/ign");
+    add("a", 1, "/tmp/wt", null);
+    expect(run("project")).toEqual([]);
+  });
+
+  it("gives no effect to an ignored path that is not absolute", () => {
+    const { add, run } = setup(config({ ignoredPaths: ["rel", "", "~/x"] }));
+    add("a", 1, "rel/x", null);
+    add("b", 2, "~/x", null);
+    expect(run("project")).toEqual([
+      expect.objectContaining({ projectId: null, input: 2 }),
+    ]);
+  });
+
+  it("gives the time between two events to the first one", () => {
+    const { add, run } = setup(config({ ignoredPaths: ["/ign"] }));
+    add("s", 0, "/work/a", null);
+    add("s", MIN, "/ign", null);
+    add("s", 3 * MIN, "/work/a", null);
+    expect(run("project")).toEqual([
+      expect.objectContaining({ projectId: "p1", input: 2, activeMs: MIN }),
+    ]);
+  });
+
   it("sums tokens and cost per client, with only clientId", () => {
     const { add, run } = setup();
     add("s", 1, "/work/a", null);

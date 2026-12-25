@@ -164,6 +164,7 @@ beforeAll(async () => {
     onAssign: writes as never,
     onSave: writes,
     onDelete: writes,
+    onIgnore: writes,
   });
 });
 afterAll(() => server.close());

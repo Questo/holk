@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { isAbsolute, normalize } from "node:path";
 import type { Config } from "./config.js";
 import type { Store } from "./store.js";
 
@@ -62,41 +62,49 @@ export const norm = (p: string) => {
   while (p[end - 1] === "/") end--;
   return p.slice(0, end);
 };
+/** The form in which absolute ignored paths and rules compare. The root stays "/". */
+export const pathKey = (p: string) => norm(normalize(p)) || "/";
+
+/** The keys of the ignored paths that have an effect. */
+export const ignoredKeys = (paths: string[]) =>
+  new Set(paths.filter((p) => isAbsolute(p)).map(pathKey));
+
 const covers = (rule: string, p: string) =>
   p === rule || p.startsWith(`${rule}/`);
 
+type Hit =
+  | { projectId: string; clientId: string }
+  | { projectId: null; clientId: null; ignored: true };
+
 export function createProjectMapper(
-  config: Pick<Config, "projects">,
+  config: Pick<Config, "projects"> & Partial<Pick<Config, "ignoredPaths">>,
   rootOf: (cwd: string) => string | null,
-): (cwd: string) => { projectId: string; clientId: string } | null {
-  const rules: { rule: string; projectId: string; clientId: string }[] = [];
+): (cwd: string) => Hit | null {
+  const rules: { rule: string; hit: Hit }[] = [];
   for (const pr of config.projects) {
     for (const { path } of pr.paths ?? []) {
       if (!isAbsolute(path)) continue;
-      rules.push({
-        rule: norm(path),
-        projectId: pr.id,
-        clientId: pr.clientId,
-      });
+      const hit = { projectId: pr.id, clientId: pr.clientId };
+      rules.push({ rule: norm(normalize(path)), hit });
     }
+  }
+  for (const path of config.ignoredPaths ?? []) {
+    if (!isAbsolute(path)) continue;
+    const hit = { projectId: null, clientId: null, ignored: true as const };
+    rules.push({ rule: norm(normalize(path)), hit });
   }
   return (cwd) => {
     const targets = [cwd, rootOf(norm(cwd))]
       .filter((t) => t !== null)
       .map(norm);
-    let best: { len: number; projectId: string; clientId: string } | null =
-      null;
+    let best: (typeof rules)[number] | null = null;
     for (const r of rules) {
       if (
         targets.some((t) => covers(r.rule, t)) &&
-        (!best || r.rule.length > best.len)
+        (!best || r.rule.length > best.rule.length)
       )
-        best = {
-          len: r.rule.length,
-          projectId: r.projectId,
-          clientId: r.clientId,
-        };
+        best = r;
     }
-    return best && { projectId: best.projectId, clientId: best.clientId };
+    return best && { ...best.hit };
   };
 }

@@ -1,6 +1,6 @@
-import { type ProjectPath, updateConfig } from "./config.js";
+import { type Config, type ProjectPath, updateConfig } from "./config.js";
 import { readRemote } from "./folder.js";
-import { mainRepoRoot, norm } from "./projects.js";
+import { ignoredKeys, mainRepoRoot, norm, pathKey } from "./projects.js";
 import type { Store } from "./store.js";
 
 export class UnknownProjectError extends Error {
@@ -31,6 +31,18 @@ export async function resolveRoot(
   return { clean, gitRoot, path };
 }
 
+/** Throws if the requested folder or the path to store is ignored. */
+export function checkNotIgnored(
+  config: Pick<Config, "ignoredPaths">,
+  { clean, path }: { clean: string; path: string },
+): void {
+  const ignored = ignoredKeys(config.ignoredPaths);
+  const hit = [clean, path].find((p) => ignored.has(pathKey(p)));
+  if (hit !== undefined) {
+    throw new DuplicateRuleError(`Path is ignored: ${hit}`);
+  }
+}
+
 export async function assignPath(
   configFile: string,
   store: Pick<Store, "getRoot" | "setRoot">,
@@ -45,6 +57,7 @@ export async function assignPath(
     const project = c.projects.find((p) => p.id === projectId);
     if (!project)
       throw new UnknownProjectError(`Unknown project: ${projectId}`);
+    checkNotIgnored(c, { clean, path });
     // The mapper reads only saved roots. Save also for a duplicate, so that rule
     // applies; a throw here leaves config.json unchanged.
     if (gitRoot) store.setRoot(clean, gitRoot);
