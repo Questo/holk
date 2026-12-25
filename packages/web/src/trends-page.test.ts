@@ -18,7 +18,7 @@ describe("trends.html", () => {
       'id="status"',
       'id="figures"',
       'id="chart"',
-      '<p id="readout" aria-live="polite">',
+      '<div id="readout" aria-live="polite">',
       'id="active"',
       'id="projects"',
       'id="numbers"',
