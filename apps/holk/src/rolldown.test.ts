@@ -43,6 +43,7 @@ beforeEach(() => {
     "packages/web/dist/dashboard.js",
     "import { d } from 'dep';\nconsole.log('dashboard', d);",
   );
+  write("packages/web/dist/trends.js", "console.log('trends');");
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -75,6 +76,7 @@ describe("web build", () => {
       "clients.js",
       "dashboard.js",
       "fonts",
+      "trends.js",
     ]);
     const code = readFileSync(at("apps/holk/dist/web/dashboard.js"), "utf8");
     expect(code).toContain("dep-ok");
@@ -87,6 +89,26 @@ describe("web build", () => {
     const r = build();
     expect(r.status).not.toBe(0);
     expect(r.stdout + r.stderr).toContain("nope-dash");
+  });
+
+  it("bundles trends.js alone, with no chunk and no import", () => {
+    write(
+      "packages/web/dist/trends.js",
+      "import('./lazy.js').then((m) => console.log(m.l));",
+    );
+    write("packages/web/dist/lazy.js", "export const l = 'lazy-ok';");
+    expect(build().status).toBe(0);
+    expect(readdirSync(at("apps/holk/dist/web"))).not.toContain("lazy.js");
+    const code = readFileSync(at("apps/holk/dist/web/trends.js"), "utf8");
+    expect(code).toContain("lazy-ok");
+    expect(code).not.toMatch(/\b(from|import)\s*\(?\s*["']/);
+  });
+
+  it("fails and names a missing trends entry", () => {
+    rmSync(at("packages/web/dist/trends.js"));
+    const r = build();
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).toContain("web/dist/trends.js");
   });
 
   it("empties dist/web and copies static with its subfolders", () => {
