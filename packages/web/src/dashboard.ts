@@ -21,9 +21,10 @@ import {
   rangeStart,
 } from "./dashboard-model.js";
 import { dashboardSay } from "./dashboard-say.js";
-import { fresh, put } from "./dom.js";
+import { fresh, put, quoted } from "./dom.js";
 import { footView, guideView } from "./guide.js";
 import type { Html } from "./html.js";
+import { changeIgnore, dropDirectory, focusTargets } from "./ignore.js";
 import { needsView } from "./needs-view.js";
 import { sessionsView } from "./sessions-view.js";
 import { buildUsage } from "./usage-model.js";
@@ -60,7 +61,7 @@ let saveError = "";
 let saves = 0;
 let returned = false; // The tab was shown again: the next read may move the bubble.
 let reading: Promise<void> | null = null;
-let readingUsage = false;
+let usageReading: Promise<void> | null = null;
 let copyFor: string | undefined; // The row whose path was copied.
 let swayedFor = "";
 let saidFor = "";
@@ -130,7 +131,7 @@ function drawGuide(): void {
     written = view.words.text;
     // For the same row, new words are only a new time.
     const sayKey = row
-      ? `${row.id} ${isNews(row) ? row.read : row.state} ${row.projectId} ${Boolean(dash.done)}`
+      ? `${row.id} ${isNews(row) ? row.read : row.state} ${row.projectId} ${dash.done?.directory}`
       : written;
     $("say").setAttribute("aria-live", sayKey === saidFor ? "off" : "polite");
     if (written) saidFor = sayKey;
@@ -181,14 +182,14 @@ async function readNow(): Promise<void> {
   // New data must not swap the row in the bubble. `done` has picked its own.
   if (!returned && !dash.done) dash.picked = bubbleRow(dash)?.id ?? null;
   returned = false;
-  // A read that was on its way during a save or a mark has the old value.
+  // A read that was on its way during a save, mark or ignore has the old value.
   if (news.status === "fulfilled" && saves === savesBefore) {
     dash.news = news.value.items;
     dash.failedRepos = news.value.failedRepos;
   }
   if (config.status === "fulfilled" && saves === savesBefore)
     dash.config = config.value;
-  if (sessions.status === "fulfilled") {
+  if (sessions.status === "fulfilled" && saves === savesBefore) {
     dash.sessions = sessions.value;
     readAt = Date.now();
   }
@@ -207,10 +208,18 @@ async function readNow(): Promise<void> {
 }
 
 /** A loop of its own: a slow reply never delays the sessions. */
-async function readUsage(): Promise<void> {
-  if (readingUsage || document.hidden || !dash.config) return;
-  readingUsage = true;
+function readUsage(): Promise<void> {
+  if (!usageReading && !document.hidden)
+    usageReading = readUsageNow().finally(() => {
+      usageReading = null;
+    });
+  return usageReading ?? Promise.resolve();
+}
+
+async function readUsageNow(): Promise<void> {
+  if (!dash.config) return;
   const days = dash.days;
+  const savesBefore = saves;
   try {
     const from = rangeStart(days, Date.now());
     const reads = [
@@ -222,7 +231,7 @@ async function readUsage(): Promise<void> {
     // All of them end before the next read may start.
     await Promise.allSettled(reads);
     const [clients, projects, tickets, sessions] = await Promise.all(reads);
-    if (days === dash.days) {
+    if (days === dash.days && saves === savesBefore) {
       dash.usage = buildUsage(
         dash.config,
         clients,
@@ -236,11 +245,9 @@ async function readUsage(): Promise<void> {
     if (!(err instanceof ApiError)) throw err;
     // The sessions loop reports a daemon that is away.
     if (err.status !== 0 && days === dash.days) dash.usageError = err.message;
-  } finally {
-    readingUsage = false;
   }
-  // The range changed during the read: drop the reply and read the new one.
-  if (days !== dash.days) return readUsage();
+  // The range or the data changed during the read: read again.
+  if (days !== dash.days || saves !== savesBefore) return readUsageNow();
   draw();
 }
 
@@ -301,6 +308,43 @@ async function assign(select: HTMLSelectElement): Promise<void> {
   draw();
 }
 
+const ignoring = new Set<string>(); // Paths whose POST is on its way.
+
+async function ignore(path: string, fromBubble: boolean): Promise<void> {
+  if (ignoring.has(path) || !dash.online) return;
+  ignoring.add(path);
+  try {
+    // Before the change, while the directory is still listed.
+    const targets = focusTargets(dash, path, fromBubble, quoted);
+    saveError = "";
+    const { ignoreError } = await changeIgnore(path, true);
+    if (ignoreError) {
+      saveError = ignoreError.message;
+      return draw();
+    }
+    saves++;
+    Object.assign(dash, dropDirectory(dash, path));
+    draw();
+    const focus = () =>
+      targets
+        .map((s) => document.querySelector<HTMLElement>(s))
+        .find((el) => el !== null)
+        ?.focus();
+    focus(); // At once: the clicked button is gone.
+    const focused = document.activeElement;
+    // Reads on their way are dropped (`saves`), so wait and read again.
+    await reading;
+    await read();
+    await usageReading;
+    await readUsage();
+    // Only if the new data removed what had focus, never away from the user.
+    if (!focused?.isConnected && document.activeElement === document.body)
+      focus();
+  } finally {
+    ignoring.delete(path);
+  }
+}
+
 async function markItem(id: string): Promise<void> {
   if (!dash.news.some((n) => n.id === id && !n.read)) return;
   // Before the item is read: after that it is not in the queue.
@@ -356,6 +400,8 @@ document.addEventListener("click", (event) => {
   const read = target.closest<HTMLElement>("[data-read]")?.dataset.read;
   if (read !== undefined) return void markItem(read);
   if (act === "copy") return void copyPath();
+  if (act?.startsWith("ignore:"))
+    return void ignore(act.slice(7), $("answers").contains(target));
   if (act?.startsWith("days:")) return setDays(parseDays(act.slice(5)));
   const picked =
     target.closest<HTMLElement>("[data-pick]")?.dataset.pick ??

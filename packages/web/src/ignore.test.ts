@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { changeIgnore, focusAfter } from "./ignore.js";
+import type { Dash } from "./dashboard-model.js";
+import {
+  changeIgnore,
+  dropDirectory,
+  focusAfter,
+  focusTargets,
+} from "./ignore.js";
 import type { State } from "./screen.js";
 
 const folder = (path: string) => ({ path, branch: null, lastTime: 0 });
@@ -64,6 +70,54 @@ describe("changeIgnore", () => {
       done: "",
       ignoreError: { ignored, message },
     });
+  });
+});
+
+describe("dropDirectory", () => {
+  const dash = {
+    sessions: [{ path: "/a" }, { path: "/b" }, { path: null }],
+    usage: { clients: [], directories: [{ path: "/a" }, { path: "/b" }] },
+  } as unknown as Dash;
+
+  it("takes its sessions and usage off the page, and picks nothing", () => {
+    expect(dropDirectory(dash, "/a")).toEqual({
+      sessions: [{ path: "/b" }, { path: null }],
+      usage: { clients: [], directories: [{ path: "/b" }] },
+      picked: null,
+      done: { directory: "/a", ignored: true },
+    });
+  });
+
+  it("takes data that is not read yet", () => {
+    const loading = { sessions: null, usage: null } as Dash;
+    expect(dropDirectory(loading, "/a")).toMatchObject(loading);
+  });
+});
+
+describe("focusTargets", () => {
+  const dash = {
+    days: 7,
+    usage: { directories: [{ path: "/a" }, { path: "/b" }] },
+  } as Dash;
+  const quote = (attr: string, value: string) => `[${attr}=${value}]`;
+  const rest = ['#usage [data-key=[""]] > summary', "#usage [data-act=days:7]"];
+
+  it("goes from the bubble to Next, or to the headline", () => {
+    expect(focusTargets(dash, "/a", true, quote)).toEqual([
+      "#answers [data-pick]",
+      "#needs h1",
+    ]);
+  });
+
+  it("goes from a directory to the next one's Assign list", () => {
+    expect(focusTargets(dash, "/a", false, quote)).toEqual([
+      "#usage [name=assign:/b]",
+      ...rest,
+    ]);
+  });
+
+  it("goes from the last directory to Unassigned, then the range", () => {
+    expect(focusTargets(dash, "/b", false, quote)).toEqual(rest);
   });
 });
 

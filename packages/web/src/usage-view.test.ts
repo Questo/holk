@@ -6,6 +6,7 @@ import {
   type UsageNode,
   type UsageTree,
 } from "./dashboard-model.js";
+import { ignoreButton } from "./html.js";
 import { usageView } from "./usage-view.js";
 
 const tree = (more: Partial<UsageTree> = {}): UsageTree => ({
@@ -23,6 +24,7 @@ const view = (more: Partial<Dash> = {}): string =>
     usage: tree(),
     usageError: "",
     days: 7,
+    online: true,
     ...more,
   } as Dash).text;
 
@@ -97,7 +99,25 @@ describe("usageView", () => {
     expect(assigned).not.toContain("/x");
     expect(out).not.toContain("Inner project");
     expect(unassigned).toContain(
-      `<span class="label">/x</span><span class="num soft">1.5k tokens</span><span class="num">$2.00</span></p>${assignList(config, "/x").text}</details>`,
+      `<span class="label">/x</span><span class="num soft">1.5k tokens</span><span class="num">$2.00</span></p>${assignList(config, "/x").text}${ignoreButton("/x", true).text}</details>`,
+    );
+  });
+
+  const loose = tree({
+    clients: [node("", "Unassigned")],
+    directories: [{ path: "/x", tokens: 1, cost: 1, unpricedModels: [] }],
+  });
+
+  it("keeps Ignore beside the first-project link", () => {
+    const empty = { ...config, projects: [] };
+    expect(view({ config: empty, usage: loose })).toContain(
+      `Add your first project</a>${ignoreButton("/x", true).text}`,
+    );
+  });
+
+  it("disables Ignore while offline", () => {
+    expect(view({ config, usage: loose, online: false })).toContain(
+      'data-act="ignore:/x" disabled>',
     );
   });
 

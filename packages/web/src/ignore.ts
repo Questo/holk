@@ -1,4 +1,5 @@
 import { ApiError, setIgnored } from "./api.js";
+import type { Dash } from "./dashboard-model.js";
 import { baseName } from "./html.js";
 import type { State } from "./screen.js";
 
@@ -25,6 +26,42 @@ export async function changeIgnore(
     picked: null,
     ignoreError: undefined,
   };
+}
+
+/** The dashboard's directory leaves the page, even if the next read fails. */
+export function dropDirectory(
+  { sessions, usage }: Dash,
+  path: string,
+): Partial<Dash> {
+  return {
+    sessions: sessions?.filter((s) => s.path !== path) ?? null,
+    usage: usage && {
+      ...usage,
+      directories: usage.directories.filter((d) => d.path !== path),
+    },
+    picked: null,
+    done: { directory: path, ignored: true },
+  };
+}
+
+/** The dashboard's selectors for the focus after "Ignore": the first that exists. */
+export function focusTargets(
+  { usage, days }: Dash,
+  path: string,
+  fromBubble: boolean,
+  quote: (attr: string, value: string) => string,
+): string[] {
+  if (fromBubble) return ["#answers [data-pick]", "#needs h1"];
+  const paths = usage?.directories.map((d) => d.path) ?? [];
+  const next = paths[paths.indexOf(path) + 1];
+  return [
+    ...(next === undefined
+      ? []
+      : [`#usage ${quote("name", `assign:${next}`)}`]),
+    // The key of the Unassigned row, see `row` in usage-view.ts.
+    `#usage ${quote("data-key", '[""]')} > summary`,
+    `#usage ${quote("data-act", `days:${days}`)}`,
+  ];
 }
 
 /** Where focus goes once the row is gone. Empty means "Add project". */

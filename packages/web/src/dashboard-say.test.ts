@@ -3,6 +3,7 @@ import type { Config, NewsItem, Session } from "./api.js";
 import type { Dash } from "./dashboard-model.js";
 import { dashboardSay } from "./dashboard-say.js";
 import { guideView } from "./guide.js";
+import { ignoreButton } from "./html.js";
 
 const MIN = 60_000;
 const now = 100 * MIN;
@@ -104,10 +105,23 @@ const copy =
   '<button type="button" class="button" data-act="copy">Copy path</button>';
 
 describe("actions", () => {
-  it("gives an unassigned row the assign list", () => {
+  it("gives an unassigned row the assign list, then Ignore", () => {
     const { text } = of(loose).actions;
     expect(text).toContain('<select name="assign:/w/s1"');
-    expect(text).not.toContain("data-act");
+    expect(text).toContain(`</select>${ignoreButton("/w/s1", true).text}`);
+    expect(text).not.toContain('data-act="copy"');
+    expect(text).toContain('<span class="sr"> /w/s1</span>');
+  });
+
+  it("disables Ignore while offline", () => {
+    const say = dashboardSay(
+      dash({ online: false, sessions: [session("s1", loose)] }),
+    );
+    expect(say.actions.text).toContain('data-act="ignore:/w/s1" disabled>');
+  });
+
+  it("gives an assigned row no Ignore", () => {
+    expect(of({}).actions.text).not.toContain("ignore");
   });
 
   it.each([
@@ -161,6 +175,30 @@ describe("after an assign", () => {
   ])("says so, pulls %j", (pulls, words) => {
     const say = dashboardSay(dash({ done: { ...done, pulls } }));
     expect(say).toMatchObject({ words, pose: "happy", count: 1 });
+    expect(say.actions.text).toBe("");
+  });
+});
+
+describe("after an ignore", () => {
+  const done = { directory: "/w/csv", ignored: true } as const;
+  const words =
+    "Done. I no longer show or count csv. You can undo this on Clients & projects.";
+
+  it("says so, with Next to the first in the queue", () => {
+    const say = dashboardSay(dash({ done }));
+    expect(say).toMatchObject({ words, pose: "calm", color: "", count: 1 });
+    expect(say.actions.text).toBe(
+      '<button type="button" class="button plain" data-pick="s1">Next</button>',
+    );
+  });
+
+  it("closes its eyes with an empty queue", () => {
+    expect(dashboardSay(dash({ done, sessions: [] })).pose).toBe("asleep");
+  });
+
+  it("has no action with an empty queue", () => {
+    const say = dashboardSay(dash({ done, sessions: [] }));
+    expect(say.words).toBe(words);
     expect(say.actions.text).toBe("");
   });
 });
