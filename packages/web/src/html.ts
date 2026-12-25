@@ -27,8 +27,12 @@ export const baseName = (path: string): string =>
   path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 
 /** "Ignore" or "Stop ignoring". The path names the button for screen readers. */
-export const ignoreButton = (path: string, ignored: boolean): Html =>
-  html`<button type="button" class="button plain" data-act="${ignored ? "ignore" : "unignore"}:${path}">${ignored ? "Ignore" : "Stop ignoring"}<span class="sr"> ${path}</span></button>`;
+export const ignoreButton = (
+  path: string,
+  ignored: boolean,
+  disabled = false,
+): Html =>
+  html`<button type="button" class="button plain" data-act="${ignored ? "ignore" : "unignore"}:${path}"${disabled && html` disabled`}>${ignored ? "Ignore" : "Stop ignoring"}<span class="sr"> ${path}</span></button>`;
 
 export const COLORS: Record<string, string> = {
   Red: "#B23A2B",

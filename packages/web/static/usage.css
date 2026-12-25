@@ -105,6 +105,9 @@
   max-width: calc(100% - 18px);
   margin: 0 0 8px 18px;
 }
+#usage details > .button {
+  margin: 0 0 8px 18px;
+}
 .note {
   margin-top: 12px;
 }

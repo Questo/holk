@@ -46,8 +46,11 @@ export type Dash = {
   days: Days;
   /** A session id. */
   picked: string | null;
-  /** What was just assigned. */
-  done: { directory: string; project: string; pulls: boolean } | null;
+  /** What was just assigned or ignored. */
+  done:
+    | { directory: string; project: string; pulls: boolean }
+    | { directory: string; ignored: true }
+    | null;
   copy: "" | "copied" | "failed";
 };
 

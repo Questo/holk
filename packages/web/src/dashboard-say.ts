@@ -12,7 +12,7 @@ import {
   title,
 } from "./dashboard-model.js";
 import { formatDuration } from "./format.js";
-import { baseName, type Html, html, plural } from "./html.js";
+import { baseName, type Html, html, ignoreButton, plural } from "./html.js";
 import { emptySay } from "./say.js";
 import type { Say } from "./screen.js";
 
@@ -41,7 +41,9 @@ const off = (online: boolean) => !online && html` disabled`;
 function action(row: Session, { config, copy, online }: Dash): Html {
   if (!row.path) return html``;
   if (!row.projectId)
-    return config ? assignList(config, row.path, !online) : html``;
+    return config
+      ? html`${assignList(config, row.path, !online)}${ignoreButton(row.path, true, !online)}`
+      : html``;
   const note =
     copy === "copied"
       ? "Copied"
@@ -100,6 +102,17 @@ function about(dash: Dash): Say {
   const { config, now, done, online } = dash;
   const rows = queue(dash);
   const count = rows.length;
+  if (done && "ignored" in done)
+    return {
+      ...emptySay(),
+      words: `Done. I no longer show or count ${baseName(done.directory)}. You can undo this on Clients & projects.`,
+      pose: count ? "calm" : "asleep",
+      count,
+      actions: html`${
+        rows[0] &&
+        html`<button type="button" class="button plain" data-pick="${rows[0].id}"${off(online)}>Next</button>`
+      }`,
+    };
   if (done) {
     const picked = dash.sessions?.find((s) => s.id === dash.picked);
     const only = done.pulls
