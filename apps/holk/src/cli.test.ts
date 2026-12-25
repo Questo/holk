@@ -638,8 +638,14 @@ describe("status and stop", () => {
 
   it("uses default port 24655 when config is missing", async () => {
     rmSync(join(dir, "config"), { recursive: true, force: true });
+    // No real request: a daemon on this machine may hold the port.
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("refused"));
     await run(["status"], ctx());
+    expect(fetch.mock.calls[0]?.[0]).toContain("127.0.0.1:24655/");
     expect(err.join("")).toContain("24655");
+    fetch.mockRestore();
   });
 });
 
