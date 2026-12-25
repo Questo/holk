@@ -1,0 +1,5 @@
+/* The Trends page: one column in place of the guide grid of base.css. */
+body {
+  display: block;
+  max-width: 984px; /* 920 px of content and the side padding */
+}
