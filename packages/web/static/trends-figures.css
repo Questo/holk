@@ -1,1 +1,24 @@
 /* The two figures of the Trends page. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 48px;
+  margin-top: 16px;
+}
+.figures .big {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.figures > .soft {
+  flex-basis: 100%;
+}
+@media (max-width: 860px) {
+  .figures {
+    flex-direction: column;
+  }
+  .figures > .soft {
+    flex-basis: auto;
+  }
+}
