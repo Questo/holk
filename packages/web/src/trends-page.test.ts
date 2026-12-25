@@ -47,6 +47,14 @@ describe("trends.html", () => {
   });
 });
 
+describe("the other pages", () => {
+  it.each(["index.html", "clients.html"])("%s links Trends", (name) => {
+    expect(read(name)).toMatch(
+      /Dashboard<\/a>\s*<a href="trends.html">Trends<\/a>\s*<a href="clients.html"/,
+    );
+  });
+});
+
 describe("trends.css", () => {
   it("replaces the guide grid with one column of about 920 px", () => {
     expect(read("trends.css")).toMatch(
