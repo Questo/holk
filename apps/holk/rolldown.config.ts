@@ -45,4 +45,5 @@ export default defineConfig([
   },
   // After clients.js, whose build empties dist/web.
   web("dashboard"),
+  web("trends"),
 ]);
