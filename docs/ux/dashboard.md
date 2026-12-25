@@ -43,7 +43,7 @@ the `mascot` setting turns the owl off.
 
 ```
 +--------------------+----------------------------------------+------------------+
-|         |          | h(o)lk   Dashboard  Clients & projects |                  |
+|         |          | h(o)lk Dashboard Trends Clients & proj.|                  |
 |       __|__        |                                        |                  |
 |    __/     \__     | 7 things need you                      | USAGE            |
 |   /  .-----.  \    | [!] csv-cleanup  Unassigned     19 min | [Today] 7 d 30 d |
@@ -72,7 +72,7 @@ From 861 to 1240 px, Usage moves below Sessions. The nesting box stays at the le
 
 ```
 +--------------------------------------+
-| h(o)lk   Dashboard  Clients & proj.  |
+| h(o)lk Dashboard Trends Clients&proj.|
 |  /^^^\   csv-cleanup has waited      |
 |  |OWL| < 19 minutes. Which project?  |
 |  '---'   [Assign] [Ignore]           |

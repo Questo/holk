@@ -21,7 +21,7 @@ changing this file first.
 | `line`  | Decorative rules                                                            | `#c3d2d6` | `#2a3c47` |
 | `lamp`  | "Needs you", main bubble button, "Working" eyes, logo "o"                   | `#ffc545` | `#ffc545` |
 | `dark`  | Text on lamp, unlit hole in the small box                                   | `#1c1510` | `#1c1510` |
-| `wood`  | Unassigned box                                                              | `#b98a52` | `#96703f` |
+| `wood`  | Unassigned box and chart columns                                                             | `#b98a52` | `#96703f` |
 | `roof`  | Roof, perch, cord, boards on an ended box                                   | `#3a2c22` | `#594436` |
 | `hole`  | Unlit hole in the large box                                                 | `#3b2d22` | `#3b2d22` |
 | `count` | Count in the unlit hole, mascot off                                         | `#f4e3c4` | `#f4e3c4` |
@@ -32,7 +32,7 @@ changing this file first.
 ## Client colors
 
 The user picks one of these per client. They are the same in both modes. In dark mode
-the paint and wood on all boxes are dimmed to 86% brightness. Usage bars are not dimmed.
+the paint and wood on all boxes are dimmed to 86% brightness. Usage bars and chart columns are not dimmed.
 
 | Name   | Value     | Name   | Value     |
 | ------ | --------- | ------ | --------- |
@@ -65,6 +65,6 @@ Judge it by eye. Contrast and meaning win over the ratio.
 - In dark mode, every box and its roof have a 1.5 px outline in `soft`. The roof and most
   client colors are below 3:1 against the dark page. Light mode has no outline.
 - Exception: a mark may be below 3:1 if text right beside it says the same thing. This
-  covers usage bars and what is in the hole of a box. It never covers text, controls,
+  covers usage bars, chart columns and the hole of a box. It never covers text, controls,
   focus or the picked row.
 - Both modes are required. Mode follows the OS.

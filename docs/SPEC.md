@@ -1,7 +1,7 @@
 # Holk: Specification
 
 Status: draft v0.1. UX owns the layout of the dashboard and settings UI (see
-`ux/dashboard.md` and `ux/clients.md`).
+`ux/dashboard.md`, `ux/clients.md` and `ux/trends.md`).
 
 ## 1. Problem
 
@@ -20,6 +20,7 @@ sessions at the same time and jumps between them.
 - Clickable desktop notifications, only for events aimed at the user.
 - A live overview of all AI sessions.
 - AI usage per client, project and ticket.
+- AI usage trends over time, on their own dashboard page.
 - A history of what happened in each project.
 
 ## 3. Non-goals (version 1)
