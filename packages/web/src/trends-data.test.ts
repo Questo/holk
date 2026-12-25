@@ -168,6 +168,45 @@ describe("loadTrends requests", () => {
   });
 });
 
+describe("loadTrends review fixes", () => {
+  it("reports no progress once it is not alive", async () => {
+    const { state } = daemon();
+    const progress = vi.fn();
+    await loadTrends("days", at(4, 10), progress, () => state.requests < 1);
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("reads each row's client a fixed number of times", async () => {
+    let reads = 0;
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      ...row(null, { projectId: `p${i}` }),
+      get clientId() {
+        reads++;
+        return `c${i}`;
+      },
+    }));
+    vi.stubGlobal("fetch", async (url: string) => ({
+      status: 200,
+      ok: true,
+      json: async () => (url === "/api/config" ? config : { rows }),
+    }));
+    await load("days", at(4, 10));
+    // 34 reads of 200 rows.
+    expect(reads).toBeLessThan(5 * 34 * 200);
+  });
+
+  it("starts each day at local midnight where DST skips midnight", async () => {
+    vi.stubEnv("TZ", "America/Santiago");
+    // 6 September 2026 has no 00:00.
+    daemon();
+    const t = await load("days", at(9, 6, 12));
+    expect(t?.buckets[28]).toEqual({ from: at(9, 5), to: at(9, 6) });
+    const { calls } = daemon();
+    await load("days", at(10, 5, 12));
+    expect(calls[32]?.from).toBe(at(8, 7));
+  });
+});
+
 describe("loadTrends sums", () => {
   it("orders clients as the config, with Unassigned last", async () => {
     daemon((c) =>

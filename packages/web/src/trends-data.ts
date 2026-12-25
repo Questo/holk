@@ -7,6 +7,7 @@ import {
   type Totals,
   type UsageRow,
 } from "./api.js";
+import { groupBy } from "./usage-model.js";
 
 export type { Totals } from "./api.js";
 
@@ -63,14 +64,21 @@ function addDays(time: number, days: number): number {
   return d.getTime();
 }
 
+/** Also where DST skips midnight, and `addDays` would keep 01:00. */
+const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+
+const byClient = (rows: UsageRow[]) =>
+  groupBy(rows, (r) => JSON.stringify(r.clientId));
+
 function bucketsOf(range: Range, now: number): Bucket[] {
   const { count, step } = SIZES[range];
-  const today = new Date(now).setHours(0, 0, 0, 0);
+  const today = midnight(now);
   const current =
     range === "weeks"
       ? addDays(today, -((new Date(today).getDay() + 6) % 7))
       : today;
-  const start = (i: number) => addDays(current, (i - count + 1) * step);
+  const start = (i: number) =>
+    midnight(addDays(current, (i - count + 1) * step));
   return Array.from({ length: count }, (_, i) => ({
     from: start(i),
     to: i === count - 1 ? now : start(i + 1),
@@ -131,22 +139,28 @@ export async function loadTrends(
     const buckets = bucketsOf(range, now);
     const inBuckets: UsageRow[][] = [];
     for (const [i, { from, to }] of buckets.entries()) {
-      onProgress(i + 1, buckets.length);
-      inBuckets.push(await read(() => getUsage(from, "client", to)));
+      const rows = await read(() => {
+        onProgress(i + 1, buckets.length);
+        return getUsage(from, "client", to);
+      });
+      inBuckets.push(rows);
     }
     const { count, step } = SIZES[range];
     const first = buckets[0]?.from ?? now;
     const clientsNow = await readPeriod(first, now, "client");
     const projectsNow = await readPeriod(first, now, "project");
-    const from = addDays(first, -count * step);
+    const from = midnight(addDays(first, -count * step));
     const to = addDays(now, -count * step);
     const clientsBefore = await readPeriod(from, to, "client");
     const projectsBefore = await readPeriod(from, to, "project");
     if (!alive()) return null;
 
-    const used = new Set(
-      [...inBuckets.flat(), ...clientsNow, ...clientsBefore].map(
-        (r) => r.clientId,
+    const inBucket = inBuckets.map(byClient);
+    const clientNow = byClient(clientsNow);
+    const clientBefore = byClient(clientsBefore);
+    const used = new Set<string | null>(
+      [...inBucket, clientNow, clientBefore].flatMap((m) =>
+        [...m.keys()].map((k) => JSON.parse(k) as string | null),
       ),
     );
     // Config order, then ids the config no longer has, then Unassigned.
@@ -155,34 +169,37 @@ export async function loadTrends(
       ...used,
     ]);
     ids.delete(null);
-    const clientName = (id: string) =>
-      config.clients.find((c) => c.id === id)?.name ?? id;
-    const of = (rows: UsageRow[], id: string | null) =>
-      add(rows.filter((r) => r.clientId === id));
+    const known = new Map(config.clients.map((c) => [c.id, c]));
+    const clientName = (id: string) => known.get(id)?.name ?? id;
+    const of = (groups: Map<string, UsageRow[]>, id: string | null) =>
+      add(groups.get(JSON.stringify(id)) ?? []);
     const clients = [...ids, null]
       .filter((id) => used.has(id))
       .map((id) => ({
         id,
         name: id ? clientName(id) : "Unassigned",
-        color: config.clients.find((c) => c.id === id)?.color ?? "",
-        buckets: inBuckets.map((rows) => of(rows, id)),
-        now: of(clientsNow, id),
-        before: of(clientsBefore, id),
+        color: (id && known.get(id)?.color) || "",
+        buckets: inBucket.map((groups) => of(groups, id)),
+        now: of(clientNow, id),
+        before: of(clientBefore, id),
       }));
 
     const key = (r: UsageRow) => JSON.stringify([r.clientId, r.projectId]);
-    const rowsByKey = new Map(
-      [...projectsNow, ...projectsBefore].map((r) => [key(r), r]),
-    );
-    const projects = [...rowsByKey].map(([k, { clientId, projectId }]) => ({
-      id: projectId ?? null,
-      name: projectId
-        ? (config.projects.find((p) => p.id === projectId)?.name ?? projectId)
-        : "Unassigned",
-      client: clientId === null ? "-" : clientName(clientId),
-      now: add(projectsNow.filter((r) => key(r) === k)),
-      before: add(projectsBefore.filter((r) => key(r) === k)),
-    }));
+    const projectNow = groupBy(projectsNow, key);
+    const projectBefore = groupBy(projectsBefore, key);
+    const names = new Map(config.projects.map((p) => [p.id, p.name]));
+    const projects = [
+      ...new Set([...projectNow.keys(), ...projectBefore.keys()]),
+    ].map((k) => {
+      const [clientId, projectId] = JSON.parse(k) as (string | null)[];
+      return {
+        id: projectId ?? null,
+        name: projectId ? (names.get(projectId) ?? projectId) : "Unassigned",
+        client: clientId ? clientName(clientId) : "-",
+        now: add(projectNow.get(k) ?? []),
+        before: add(projectBefore.get(k) ?? []),
+      };
+    });
 
     return {
       range,

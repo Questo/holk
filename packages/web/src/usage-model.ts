@@ -1,7 +1,7 @@
 import type { Config, Session, UsageRow } from "./api.js";
 import type { UsageNode, UsageTree } from "./dashboard-model.js";
 
-const groupBy = <T>(rows: T[], key: (r: T) => string) => {
+export const groupBy = <T>(rows: T[], key: (r: T) => string) => {
   const groups = new Map<string, T[]>();
   for (const r of rows) {
     const k = key(r);
